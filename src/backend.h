@@ -2,6 +2,7 @@
 
 #include "hidtransport.h"
 #include "idlemonitor.h"
+#include "layoutmonitor.h"
 #include "protocol.h"
 #include "volumemonitor.h"
 
@@ -93,6 +94,11 @@ class Backend : public QObject {
     Q_PROPERTY(bool currentMuted READ currentMuted NOTIFY companionChanged)
     Q_PROPERTY(QString marqueeText READ marqueeText WRITE setMarqueeText NOTIFY companionChanged)
     Q_PROPERTY(bool marqueeRainbow READ marqueeRainbow WRITE setMarqueeRainbow NOTIFY companionChanged)
+
+    // Language flag indicator on F1..F3 (UK: F1 blue, F2 yellow; EN: F1 red, F2 white, F3 blue).
+    Q_PROPERTY(bool layoutFlagEnabled READ layoutFlagEnabled WRITE setLayoutFlagEnabled NOTIFY companionChanged)
+    Q_PROPERTY(QString activeLayoutCode READ activeLayoutCode NOTIFY companionChanged)
+    Q_PROPERTY(QString activeLayoutName READ activeLayoutName NOTIFY companionChanged)
 
 public:
     explicit Backend(std::unique_ptr<mk170::HidTransport> transport = nullptr,
@@ -208,6 +214,11 @@ public:
     bool marqueeRainbow() const { return m_marqueeRainbow; }
     Q_INVOKABLE void setMarqueeRainbow(bool on);
 
+    bool layoutFlagEnabled() const { return m_layoutFlagEnabled; }
+    Q_INVOKABLE void setLayoutFlagEnabled(bool on);
+    QString activeLayoutCode() const;
+    QString activeLayoutName() const;
+
     Q_INVOKABLE void previewVolumeOsd();
     Q_INVOKABLE void toggleScreensaverPreview();
     Q_INVOKABLE void setLiveAnimRunning(bool running);
@@ -257,15 +268,17 @@ private:
     void restoreAfterLiveAnimation();
     void handleVolumeChanged(int percent, bool muted);
     void clearVolumeOsd();
+    void applyLayoutFlagFrame();
 
     std::unique_ptr<mk170::HidTransport> m_transport;
     QString m_configPath;
     IdleMonitor *m_idleMonitor = nullptr;
     VolumeMonitor *m_volumeMonitor = nullptr;
+    LayoutMonitor *m_layoutMonitor = nullptr;
     QTimer *m_liveTimer = nullptr;
     QTimer *m_osdTimer = nullptr;
     double m_livePhase = 0.0;
-    int m_marqueeScroll = -18;
+    int m_marqueeScroll = -19;
     int m_marqueeTick = 0;
 
     bool m_screensaverEnabled = false;
@@ -279,10 +292,11 @@ private:
     bool m_liveAnimRunning = false;
     bool m_volumeOsdEnabled = true;
     bool m_volumeOsdActive = false;
+    bool m_layoutFlagEnabled = true;
     int m_currentVolume = 20;
     bool m_currentMuted = false;
-    QString m_marqueeText = QStringLiteral("MK170 OMARCHY");
-    bool m_marqueeRainbow = true;
+    QString m_marqueeText = QStringLiteral("MK170");
+    bool m_marqueeRainbow = false;
 
     mk170::DeviceStatus m_status = mk170::DeviceStatus::NotFound;
     QString m_devicePath;

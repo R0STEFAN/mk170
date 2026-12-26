@@ -67,6 +67,13 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     connect(m_volumeMonitor, &VolumeMonitor::volumeChangedByUser, this, &Backend::handleVolumeChanged);
     m_volumeMonitor->setEnabled(m_volumeOsdEnabled);
 
+    m_layoutMonitor = new LayoutMonitor(this);
+    connect(m_layoutMonitor, &LayoutMonitor::layoutChanged, this, [this](const QString &, const QString &) {
+        emit companionChanged();
+        if (m_layoutFlagEnabled && connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
+            applyLayoutFlagFrame();
+    });
+
     refreshDevice();
 }
 
@@ -188,6 +195,9 @@ void Backend::syncFromDevice() {
         m_keymap = km;
         m_savedKeymap = km;
     }
+
+    if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+        applyLayoutFlagFrame();
 
     setMessage(tr("Connected to MK170 at %1").arg(m_devicePath), false);
 }
@@ -588,6 +598,7 @@ bool Backend::saveLocalPresets() {
         {"closeToTray", m_closeToTray},
         {"liveAnimPreset", m_liveAnimPreset},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
+        {"layoutFlagEnabled", m_layoutFlagEnabled},
         {"marqueeText", m_marqueeText},
         {"marqueeRainbow", m_marqueeRainbow},
     };
@@ -648,8 +659,9 @@ bool Backend::loadLocalPresets() {
         m_closeToTray = comp.value("closeToTray").toBool(true);
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
         m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
-        m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170 OMARCHY"));
-        m_marqueeRainbow = comp.value("marqueeRainbow").toBool(true);
+        m_layoutFlagEnabled = comp.value("layoutFlagEnabled").toBool(true);
+        m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170"));
+        m_marqueeRainbow = comp.value("marqueeRainbow").toBool(false);
     }
     return true;
 }
@@ -787,6 +799,37 @@ void Backend::setMarqueeText(const QString &text) {
     emit companionChanged();
 }
 
+QString Backend::activeLayoutCode() const {
+    return m_layoutMonitor ? m_layoutMonitor->languageCode() : QString();
+}
+
+QString Backend::activeLayoutName() const {
+    return m_layoutMonitor ? m_layoutMonitor->activeKeymap() : QString();
+}
+
+void Backend::setLayoutFlagEnabled(bool on) {
+    if (m_layoutFlagEnabled == on)
+        return;
+    m_layoutFlagEnabled = on;
+    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
+        if (on)
+            applyLayoutFlagFrame();
+        else
+            restoreAfterLiveAnimation();
+    }
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::applyLayoutFlagFrame() {
+    if (!connected() || !m_layoutMonitor || m_layoutMonitor->languageCode().isEmpty())
+        return;
+    QVector<QColor> frame = m_customColors[m_customGroup];
+    frame.resize(mk170::kKeyMatrixCount);
+    LayoutMonitor::applyFlagOverlay(frame, m_layoutMonitor->languageCode());
+    m_transport->writeLiveRgb(frame);
+}
+
 void Backend::setMarqueeRainbow(bool on) {
     if (m_marqueeRainbow == on)
         return;
@@ -874,15 +917,23 @@ void Backend::exitScreensaver() {
     m_screensaverActive = false;
     if (connected()) {
         const auto &workCfg = m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)];
-        if (m_transport->writeConfig(workCfg))
+        if (m_transport->writeConfig(workCfg)) {
+            if (m_layoutFlagEnabled && workCfg.lightMode == 20 && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+                applyLayoutFlagFrame();
             setMessage(tr("Restored active profile %1.").arg(m_activeWorkProfile + 1), false);
+        }
     }
     emit companionChanged();
 }
 
 void Backend::restoreAfterLiveAnimation() {
-    if (connected())
-        m_transport->writeConfig(m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)]);
+    if (!connected())
+        return;
+    if (m_layoutFlagEnabled && !m_screensaverActive && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty()) {
+        applyLayoutFlagFrame();
+        return;
+    }
+    m_transport->writeConfig(m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)]);
 }
 
 void Backend::stepLiveAnimation() {
@@ -952,20 +1003,24 @@ void Backend::stepLiveAnimation() {
         }
         break;
     }
-    case 5: { // Scrolling 5x5 pixel-text marquee across the keyboard.
+    case 5: { // Scrolling 3x5 pixel-text marquee across the keyboard.
         const QString text = m_marqueeText.trimmed().isEmpty() ? QStringLiteral("MK170") : m_marqueeText;
-        frame = mk170::renderMarqueeFrame(text, m_marqueeScroll, base, m_current.color, m_marqueeRainbow, m_livePhase);
-        if (++m_marqueeTick >= 3) { // ~6.6 cols/sec readable scroll speed
+        frame = mk170::renderMarqueeFrame(text, m_marqueeScroll, base, QColor(255, 255, 255), m_marqueeRainbow, m_livePhase);
+        if (++m_marqueeTick >= 5) { // ~4 cols/sec crisp readable speed
             m_marqueeTick = 0;
             ++m_marqueeScroll;
             if (m_marqueeScroll > mk170::marqueeWidth(text) + 2)
-                m_marqueeScroll = -18;
+                m_marqueeScroll = -19;
         }
         break;
     }
     default:
         break;
     }
+
+    // Overlay F1..F3 language flag on top of regular per-key presets (not marquee).
+    if (m_layoutFlagEnabled && m_liveAnimPreset != 5 && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+        LayoutMonitor::applyFlagOverlay(frame, m_layoutMonitor->languageCode());
 
     if (!m_transport->writeLiveRgb(frame)) {
         m_liveTimer->stop();

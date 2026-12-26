@@ -19,6 +19,7 @@
 
 #include "backend.h"
 #include "hidtransport.h"
+#include "layoutmonitor.h"
 #include "marquee.h"
 #include "protocol.h"
 #include "theme.h"
@@ -369,8 +370,8 @@ private slots:
         QVERIFY(osdMute[key1].red() > 50 && osdMute[key1].green() == 0);
         QVERIFY(osdMute[key0].red() > 50 && osdMute[key0].green() == 0);
 
-        // Marquee renders lit pixels for both Latin and Ukrainian Cyrillic text.
-        QVERIFY(mk170::marqueeWidth(QStringLiteral("HI")) == 12);
+        // Marquee renders lit pixels for both Latin and Ukrainian Cyrillic text (3x5 compact font).
+        QVERIFY(mk170::marqueeWidth(QStringLiteral("HI")) == 10);
         const auto mLatin = mk170::renderMarqueeFrame(QStringLiteral("HI"), 0, base, QColor(255, 0, 255), false, 0.0);
         int litLatin = 0;
         for (const auto &c : mLatin)
@@ -382,6 +383,30 @@ private slots:
         for (const auto &c : mUkr)
             if (c.green() > 200 && c.blue() > 200) ++litUkr;
         QVERIFY(litUkr > 5);
+    }
+
+    void layoutFlagColors() {
+        QCOMPARE(LayoutMonitor::classifyLayout(QStringLiteral("Ukrainian")), QString("uk"));
+        QCOMPARE(LayoutMonitor::classifyLayout(QStringLiteral("English (US)")), QString("en"));
+
+        int f1 = -1, f2 = -1, f3 = -1;
+        for (const auto &k : mk170::keyDefinitions()) {
+            if (qstrcmp(k.fullName, "F1") == 0) f1 = k.index;
+            if (qstrcmp(k.fullName, "F2") == 0) f2 = k.index;
+            if (qstrcmp(k.fullName, "F3") == 0) f3 = k.index;
+        }
+        QVERIFY(f1 >= 0 && f2 >= 0 && f3 >= 0);
+
+        QVector<QColor> frame(mk170::kKeyMatrixCount, QColor(10, 10, 10));
+        LayoutMonitor::applyFlagOverlay(frame, QStringLiteral("uk"));
+        QCOMPARE(frame[f1], QColor(0, 87, 255));   // blue
+        QCOMPARE(frame[f2], QColor(255, 215, 0));  // yellow
+        QCOMPARE(frame[f3], QColor(0, 0, 0));      // off
+
+        LayoutMonitor::applyFlagOverlay(frame, QStringLiteral("en"));
+        QCOMPARE(frame[f1], QColor(255, 24, 38));  // red
+        QCOMPARE(frame[f2], QColor(255, 255, 255));// white
+        QCOMPARE(frame[f3], QColor(0, 68, 255));   // blue
     }
 
     void backendSyncsAndWritesViaTransport() {
@@ -576,7 +601,8 @@ private slots:
             "setScreensaverEnabled", "setScreensaverTimeout", "setScreensaverProfile",
             "setActiveWorkProfile", "setCloseToTray", "setAutostartEnabled",
             "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
-            "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd"
+            "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd",
+            "setLayoutFlagEnabled"
         };
         for (const QString &name : setters) {
             bool found = false;

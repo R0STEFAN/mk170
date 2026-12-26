@@ -1112,6 +1112,13 @@ ApplicationWindow {
                                             checked: backend.volumeOsdEnabled
                                             onToggled: backend.setVolumeOsdEnabled(checked)
                                         }
+                                        Switch {
+                                            text: backend.activeLayoutCode.length > 0
+                                                  ? qsTr("Language flag on F1–F3 (%1)").arg(backend.activeLayoutCode.toUpperCase())
+                                                  : qsTr("Language flag on F1–F3")
+                                            checked: backend.layoutFlagEnabled
+                                            onToggled: backend.setLayoutFlagEnabled(checked)
+                                        }
                                         Button {
                                             text: backend.screensaverActive ? qsTr("Restore main profile") : qsTr("Test screensaver")
                                             enabled: backend.connected
