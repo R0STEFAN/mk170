@@ -829,6 +829,8 @@ void Backend::showLayoutFlagOsd() {
     }
     m_layoutFlagOsdActive = true;
     applyLayoutFlagFrame();
+    if (!m_liveTimer->isActive())
+        m_liveTimer->start();
     m_flagOsdTimer->start();
 }
 
@@ -838,8 +840,10 @@ void Backend::clearLayoutFlagOsd() {
     if (!m_layoutFlagOsdActive)
         return;
     m_layoutFlagOsdActive = false;
-    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
+    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
+        m_liveTimer->stop();
         restoreAfterLiveAnimation();
+    }
 }
 
 void Backend::applyLayoutFlagFrame() {
@@ -885,7 +889,7 @@ void Backend::clearVolumeOsd() {
     if (!m_volumeOsdActive)
         return;
     m_volumeOsdActive = false;
-    if (!m_liveAnimRunning) {
+    if (!m_liveAnimRunning && !m_layoutFlagOsdActive) {
         m_liveTimer->stop();
         restoreAfterLiveAnimation();
     }
@@ -965,7 +969,7 @@ void Backend::restoreAfterLiveAnimation() {
 }
 
 void Backend::stepLiveAnimation() {
-    if (!connected() || (!m_liveAnimRunning && !m_volumeOsdActive) || m_screensaverActive) {
+    if (!connected() || (!m_liveAnimRunning && !m_volumeOsdActive && !m_layoutFlagOsdActive) || m_screensaverActive) {
         m_liveTimer->stop();
         return;
     }
@@ -979,6 +983,25 @@ void Backend::stepLiveAnimation() {
             LayoutMonitor::applyFlagOverlay(osdFrame, m_layoutMonitor->languageCode());
         if (!m_transport->writeLiveRgb(osdFrame)) {
             m_volumeOsdActive = false;
+            m_liveTimer->stop();
+        }
+        return;
+    }
+
+    // Stream the 1s layout flag OSD through the same 20 FPS RAM loop as volume OSD
+    // so firmware never hits a stale single-frame timeout or blinks the whole board.
+    if (m_layoutFlagOsdActive && !m_liveAnimRunning) {
+        if (!m_layoutMonitor || m_layoutMonitor->languageCode().isEmpty()) {
+            clearLayoutFlagOsd();
+            return;
+        }
+        QVector<QColor> flagFrame = base;
+        flagFrame.resize(mk170::kKeyMatrixCount);
+        LayoutMonitor::applyFlagOverlay(flagFrame, m_layoutMonitor->languageCode());
+        if (!m_transport->writeLiveRgb(flagFrame)) {
+            m_layoutFlagOsdActive = false;
+            if (m_flagOsdTimer)
+                m_flagOsdTimer->stop();
             m_liveTimer->stop();
         }
         return;

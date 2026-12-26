@@ -130,9 +130,9 @@ void LayoutMonitor::handleSocketData() {
         const QString kbName = payload.left(comma);
         const QString keymap = payload.mid(comma + 1).trimmed();
 
-        if (kbName == m_mainKeyboardName
-            || kbName == QLatin1String("evision-rgb-keyboard")
-            || m_mainKeyboardName.isEmpty()) {
+        if (m_mainKeyboardName.isEmpty()
+                ? kbName == QLatin1String("evision-rgb-keyboard")
+                : kbName == m_mainKeyboardName) {
             setKeymap(keymap);
         }
     }
