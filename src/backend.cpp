@@ -23,6 +23,13 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
         m_profiles[i].profileIndex = i;
         m_savedProfiles[i].profileIndex = i;
     }
+    // Give empty software profiles distinct starter presets (Wave / Cloud).
+    m_profiles[1].lightMode = 1;
+    m_profiles[1].multicolor = true;
+    m_savedProfiles[1] = m_profiles[1];
+    m_profiles[2].lightMode = 2;
+    m_profiles[2].multicolor = true;
+    m_savedProfiles[2] = m_profiles[2];
     m_current = m_profiles[0];
 
     for (int g = 0; g < mk170::kCustomGroupCount; ++g) {
@@ -116,20 +123,23 @@ void Backend::syncFromDevice() {
                                 .arg(static_cast<uint8_t>(info[9]));
     }
 
-    int active = 0;
-    if (m_transport->readActiveProfile(active))
-        m_current.profileIndex = active;
-
-    for (int i = 0; i < mk170::kProfileCount; ++i) {
-        mk170::KeyboardConfig cfg;
-        cfg.profileIndex = i;
-        if (m_transport->readConfig(i, cfg)) {
-            cfg.profileIndex = i;
-            m_profiles[i] = cfg;
-            m_savedProfiles[i] = cfg;
+    // Keep user's local software profiles intact; read the live active config from slot 0.
+    const bool hadLocalFile = QFileInfo::exists(m_configPath);
+    mk170::KeyboardConfig liveCfg;
+    if (m_transport->readConfig(0, liveCfg)) {
+        if (!hadLocalFile) {
+            liveCfg.profileIndex = 0;
+            m_profiles[0] = liveCfg;
+            m_savedProfiles[0] = liveCfg;
+            m_current = m_profiles[0];
+        } else {
+            // Match live active hardware config against local profile when opening fresh.
+            m_profiles[m_current.profileIndex] = liveCfg;
+            m_profiles[m_current.profileIndex].profileIndex = m_current.profileIndex;
+            m_savedProfiles[m_current.profileIndex] = m_profiles[m_current.profileIndex];
+            m_current = m_profiles[m_current.profileIndex];
         }
     }
-    m_current = m_profiles[m_current.profileIndex];
 
     for (int g = 0; g < mk170::kCustomGroupCount; ++g) {
         QVector<QColor> colors;
@@ -468,9 +478,10 @@ void Backend::applyToKeyboard() {
         if (hwOk) {
             hwOk = m_transport->writeConfig(m_current);
             if (hwOk)
-                m_savedProfiles[m_current.profileIndex] = m_current;
+                m_savedProfiles = m_profiles;
         }
         if (hwOk) {
+            saveLocalPresets();
             setMessage(tr("Applied settings to MK170."), false);
         } else {
             setMessage(tr("Failed to write to MK170: %1").arg(m_transport->lastError()), true);

@@ -117,13 +117,17 @@ bool HidTransport::readConfig(int profile, KeyboardConfig &out) {
 }
 
 bool HidTransport::writeConfig(const KeyboardConfig &cfg) {
-    const auto encoded = encodeProfile(cfg);
+    // On MK170, the active onboard config always lives at address 0x00 (byte [0] = 0).
+    // Profiles 1..3 are stored as separate software presets locally so switching
+    // between them never overwrites each other or touches custom per-key RGB memory.
+    KeyboardConfig activeCfg = cfg;
+    activeCfg.profileIndex = 0;
+    const auto encoded = encodeProfile(activeCfg);
     const QByteArray payload(reinterpret_cast<const char *>(encoded.data()),
                              static_cast<int>(encoded.size()));
-    const uint16_t addr = static_cast<uint16_t>(std::clamp(cfg.profileIndex, 0, kProfileCount - 1) * kProfileStride);
     if (!beginSession())
         return false;
-    const bool ok = writeBlock(Cmd::WriteConfig, addr, payload);
+    const bool ok = writeBlock(Cmd::WriteConfig, 0, payload);
     const bool ended = endSession();
     return ok && ended;
 }
