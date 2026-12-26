@@ -67,10 +67,10 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     connect(m_volumeMonitor, &VolumeMonitor::volumeChangedByUser, this, &Backend::handleVolumeChanged);
     m_volumeMonitor->setEnabled(m_volumeOsdEnabled);
 
-    // Show F1..F3 language flag briefly as a 1-second OSD when switching layout.
+    // Show F1..F3 language flag briefly as an OSD matching volume OSD duration (2s).
     m_flagOsdTimer = new QTimer(this);
     m_flagOsdTimer->setSingleShot(true);
-    m_flagOsdTimer->setInterval(1000);
+    m_flagOsdTimer->setInterval(2000);
     connect(m_flagOsdTimer, &QTimer::timeout, this, &Backend::clearLayoutFlagOsd);
 
     m_layoutMonitor = new LayoutMonitor(this);
@@ -988,7 +988,7 @@ void Backend::stepLiveAnimation() {
         return;
     }
 
-    // Stream the 1s layout flag OSD through the same 20 FPS RAM loop as volume OSD
+    // Stream the 2s layout flag OSD through the same 20 FPS RAM loop as volume OSD
     // so firmware never hits a stale single-frame timeout or blinks the whole board.
     if (m_layoutFlagOsdActive && !m_liveAnimRunning) {
         if (!m_layoutMonitor || m_layoutMonitor->languageCode().isEmpty()) {
