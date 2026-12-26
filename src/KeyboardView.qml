@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Window
 
 // Interactive 97-key MK170 physical layout derived from MK170_driver's keyboarddevice.xml.
 // Modes: "lighting" (live preview), "paint" (per-key RGB click/drag), "remap" (key selection).
@@ -21,20 +22,136 @@ Item {
     readonly property real boardW: backend.keyboardWidth * scaleFactor
     readonly property real boardH: backend.keyboardHeight * scaleFactor
 
+    // Live animation clock for lighting effects preview. Stops when inactive,
+    // on static/custom/off modes, or on non-lighting tabs.
+    property real animPhase: 0.0
+    readonly property bool shouldAnimate: root.visible
+        && root.mode === "lighting"
+        && backend.lightMode !== 0
+        && backend.lightMode !== 6
+        && backend.lightMode !== 20
+        && (!Window.window || Window.window.active)
+
+    Timer {
+        interval: 33
+        repeat: true
+        running: root.shouldAnimate
+        onTriggered: {
+            const speedFactor = 0.015 + backend.speed * 0.014
+            root.animPhase = (root.animPhase + speedFactor) % 1000.0
+        }
+    }
+
+    function colorFromIntensity(baseHue, intensity, forceRainbow, t) {
+        const bright = Math.max(0.22, backend.brightness / 4.0)
+        const v = Math.max(0.0, Math.min(1.0, intensity))
+        if (forceRainbow || backend.multicolor || backend.lightMode === 4) {
+            const h = ((baseHue % 1.0) + 1.0) % 1.0
+            return Qt.hsla(h, 0.92, (0.12 + 0.48 * v) * bright, 1.0)
+        }
+        const c = backend.color
+        // Scale single color RGB by intensity and brightness.
+        const k = (0.12 + 0.88 * v) * bright
+        return Qt.rgba(c.r * k, c.g * k, c.b * k, 1.0)
+    }
+
     function previewColorForKey(modelData) {
-        if (backend.lightMode === 0)
-            return Qt.rgba(0.15, 0.15, 0.15, 0.25)
-        if (backend.lightMode === 20 || root.mode === "paint") {
-            const c = modelData.color
-            return c
+        const m = backend.lightMode
+        if (m === 0)
+            return Qt.rgba(0.12, 0.12, 0.12, 0.25)
+        if (m === 20 || root.mode === "paint")
+            return modelData.color
+
+        const nx = (modelData.x + modelData.w * 0.5) / backend.keyboardWidth
+        const ny = (modelData.y + modelData.h * 0.5) / backend.keyboardHeight
+        const dx = nx - 0.5
+        const dy = (ny - 0.5) * 0.6
+        const dist = Math.sqrt(dx * dx + dy * dy)
+        const t = root.animPhase
+
+        switch (m) {
+        case 1: // Wave
+            return colorFromIntensity(nx - t * 0.5, 0.65 + 0.35 * Math.sin((nx - t * 0.8) * Math.PI * 2), false, t)
+        case 2: { // Cloud
+            const w = 0.5 + 0.5 * Math.sin((nx * 3.1 + ny * 2.3 - t * 0.55) * Math.PI)
+                    * Math.cos((nx * 1.9 - ny * 2.7 + t * 0.35) * Math.PI)
+            return colorFromIntensity(nx * 0.6 + ny * 0.4 + t * 0.18, 0.25 + 0.75 * w, false, t)
         }
-        const b = Math.max(0.18, backend.brightness / 4.0)
-        if (backend.multicolor || backend.lightMode === 4) {
-            const hue = ((modelData.x / backend.keyboardWidth) * 0.82
-                       + (modelData.y / backend.keyboardHeight) * 0.12) % 1.0
-            return Qt.hsla(hue, 0.85, 0.56 * b + 0.12, 1.0)
+        case 3: { // Vortex
+            const ang = Math.atan2(dy, dx) / (Math.PI * 2) + 0.5
+            const swirl = 0.5 + 0.5 * Math.sin((ang * 2.0 + dist * 4.0 - t * 1.1) * Math.PI * 2)
+            return colorFromIntensity(ang + dist * 0.8 - t * 0.4, 0.3 + 0.7 * swirl, false, t)
         }
-        return Qt.rgba(backend.color.r, backend.color.g, backend.color.b, 0.3 + 0.7 * b)
+        case 4: // Spectrum
+            return colorFromIntensity(t * 0.28, 1.0, true, t)
+        case 5: { // Breathing
+            const pulse = 0.5 + 0.5 * Math.sin(t * 1.4 * Math.PI)
+            return colorFromIntensity(nx * 0.3 + t * 0.1, 0.15 + 0.85 * pulse, false, t)
+        }
+        case 6: // Static
+            return colorFromIntensity(nx * 0.85 + ny * 0.1, 1.0, false, t)
+        case 7: { // Trail
+            const head = (t * 0.75) % 1.25 - 0.12
+            const d = Math.abs(nx - head)
+            const v = Math.max(0.0, 1.0 - d * 5.0)
+            return colorFromIntensity(nx + t * 0.2, 0.1 + 0.9 * v, false, t)
+        }
+        case 8: { // Ripple
+            const wave = Math.max(0.0, 1.0 - Math.abs(dist - ((t * 0.55) % 0.85)) * 7.5)
+            return colorFromIntensity(dist * 1.4 - t * 0.3, 0.1 + 0.9 * wave, false, t)
+        }
+        case 9: { // Laser
+            const row = Math.floor(t * 2.2) % 6
+            const curRow = Math.min(5, Math.floor(ny * 6))
+            const beam = curRow === row ? Math.max(0.0, 1.0 - Math.abs(nx - ((t * 2.2) % 1.0)) * 5.5) : 0.0
+            return colorFromIntensity(ny + t * 0.2, 0.08 + 0.92 * beam, false, t)
+        }
+        case 10: { // Stars
+            const seed = (modelData.hwIndex * 12.9898 + 4.1414)
+            const tw = 0.5 + 0.5 * Math.sin(t * (1.8 + (modelData.hwIndex % 5) * 0.55) + seed)
+            return colorFromIntensity((modelData.hwIndex * 0.13) % 1.0, Math.pow(tw, 3.0), false, t)
+        }
+        case 11: { // Fireworks
+            const cx = ((Math.floor(t * 0.7) * 37) % 10) / 10.0
+            const cy = 0.25 + ((Math.floor(t * 0.7) * 19) % 5) / 10.0
+            const rd = Math.sqrt((nx - cx) * (nx - cx) + (ny - cy) * (ny - cy))
+            const ring = Math.max(0.0, 1.0 - Math.abs(rd - ((t * 0.7) % 1.0) * 0.55) * 8.0)
+            return colorFromIntensity(cx + rd * 2.0, 0.08 + 0.92 * ring, false, t)
+        }
+        case 12: // Roll
+            return colorFromIntensity(ny - t * 0.5, 0.6 + 0.4 * Math.sin((ny - t * 0.8) * Math.PI * 2), false, t)
+        case 13: { // Wave Bar
+            const h = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(nx * 10.0 - t * 2.4))
+            const lit = (1.0 - ny) <= h ? 1.0 : 0.12
+            return colorFromIntensity(nx * 0.85, lit, false, t)
+        }
+        case 14: { // Supernova
+            const s = Math.max(0.0, 1.0 - dist * 1.9 + 0.45 * Math.sin(t * 2.5))
+            return colorFromIntensity(0.08 + dist * 0.8 - t * 0.35, s, false, t)
+        }
+        case 15: { // Rain
+            const col = Math.floor(nx * 18)
+            const drop = ((t * 1.4 + col * 0.37) % 1.4) - 0.2
+            const d = ny - drop
+            const v = (d <= 0 && d > -0.45) ? (1.0 + d / 0.45) : 0.08
+            return colorFromIntensity(0.55 + col * 0.03, v, false, t)
+        }
+        case 16: { // Scan
+            const pos = 0.5 + 0.48 * Math.sin(t * 1.6)
+            const v = Math.max(0.0, 1.0 - Math.abs(nx - pos) * 6.5)
+            return colorFromIntensity(0.0 + nx * 0.2, 0.08 + 0.92 * v, false, t)
+        }
+        case 17: { // Saturation
+            const satWave = 0.5 + 0.5 * Math.sin((nx * 2.5 - t * 0.9) * Math.PI)
+            return colorFromIntensity(nx * 0.7 + t * 0.15, 0.35 + 0.65 * satWave, false, t)
+        }
+        case 18: { // Speed
+            const streak = 0.5 + 0.5 * Math.sin((nx * 6.0 + ny * 2.0 - t * 3.0) * Math.PI)
+            return colorFromIntensity(nx * 0.9 - t * 0.8, 0.15 + 0.85 * Math.pow(streak, 2.0), false, t)
+        }
+        default:
+            return colorFromIntensity(nx * 0.85, 1.0, false, t)
+        }
     }
 
     function keycapBg(modelData, isSelected, isHovered) {
@@ -48,7 +165,7 @@ Item {
         if (root.mode === "lighting" && backend.lightMode !== 0) {
             const g = root.previewColorForKey(modelData)
             if (g.r + g.g + g.b > 0.04)
-                return Qt.tint(base, Qt.rgba(g.r, g.g, g.b, theme.light ? 0.35 : 0.42))
+                return Qt.tint(base, Qt.rgba(g.r, g.g, g.b, theme.light ? 0.42 : 0.52))
             return base
         }
         if (root.mode === "remap" && isSelected)

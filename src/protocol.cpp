@@ -139,7 +139,8 @@ bool decodeProfile(const uint8_t *data, int len, KeyboardConfig &out) {
     out.brightness = std::clamp<int>(data[2], 0, 4);
     out.speed = std::clamp<int>(4 - data[3], 0, 4);
     out.direction = std::clamp<int>(data[4], 0, 3);
-    out.multicolor = (data[5] == 1);
+    // On MK170 hardware, profile byte [5] is 0 for single color, 1 or 0xFF (factory default) for multicolor.
+    out.multicolor = (data[5] != 0);
     out.color = QColor(data[6], data[7], data[8]);
     out.zzccLedMode = data[18];
     out.nkro = (data[19] != 0);
