@@ -951,7 +951,17 @@ void Backend::exitScreensaver() {
 void Backend::restoreAfterLiveAnimation() {
     if (!connected())
         return;
-    m_transport->writeConfig(m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)]);
+    const auto &workCfg = m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)];
+    if (workCfg.lightMode == 20) {
+        const int group = std::clamp(workCfg.oldLedMode, 0, mk170::kCustomGroupCount - 1);
+        QVector<QColor> frame = m_savedCustomColors[group];
+        frame.resize(mk170::kKeyMatrixCount);
+        m_transport->writeLiveRgb(frame);
+    }
+    // Avoid writeConfig() (cmd 0x06) here: it reinitializes the LED controller and
+    // causes the entire keyboard to blink dark when an OSD or live frame ends.
+    // For hardware effects (lightMode != 20), firmware resumes automatically once
+    // cmd 0x12 RAM streaming stops.
 }
 
 void Backend::stepLiveAnimation() {
