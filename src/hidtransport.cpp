@@ -149,6 +149,19 @@ bool HidTransport::writeKeymap(const QVector<uint32_t> &assignments) {
     return ok && ended;
 }
 
+bool HidTransport::readCustomRgb(int groupIndex, QVector<QColor> &out) {
+    QByteArray raw;
+    const uint16_t addr = static_cast<uint16_t>(std::clamp(groupIndex, 0, kCustomGroupCount - 1) << 9);
+    if (!beginSession())
+        return false;
+    const bool ok = readBlock(Cmd::ReadCustomRgb, addr, kCustomRgbByteSize, raw);
+    endSession();
+    if (!ok)
+        return false;
+    out = decodeCustomRgb(raw);
+    return true;
+}
+
 bool HidTransport::writeCustomRgb(int groupIndex, const QVector<QColor> &colors) {
     const QByteArray raw = encodeCustomRgb(colors);
     const uint16_t addr = static_cast<uint16_t>(std::clamp(groupIndex, 0, kCustomGroupCount - 1) << 9);
@@ -160,7 +173,7 @@ bool HidTransport::writeCustomRgb(int groupIndex, const QVector<QColor> &colors)
 }
 
 bool HidTransport::readDeviceInfo(QByteArray &out) {
-    return readBlock(Cmd::ReadDeviceInfo, 0, 6, out);
+    return readBlock(Cmd::GetInfoBlock, 0, kProfileBlockSize, out);
 }
 
 // --- RealHidTransport ---

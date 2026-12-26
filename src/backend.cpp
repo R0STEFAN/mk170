@@ -109,10 +109,11 @@ void Backend::refreshDevice() {
 
 void Backend::syncFromDevice() {
     QByteArray info;
-    if (m_transport->readDeviceInfo(info) && info.size() >= 2) {
+    if (m_transport->readDeviceInfo(info) && info.size() >= 10
+        && static_cast<uint8_t>(info[0]) == 0xaa && static_cast<uint8_t>(info[1]) == 0x55) {
         m_firmwareVersion = QStringLiteral("%1.%2")
-                                .arg(static_cast<uint8_t>(info[0]))
-                                .arg(static_cast<uint8_t>(info[1]));
+                                .arg(static_cast<uint8_t>(info[8]))
+                                .arg(static_cast<uint8_t>(info[9]));
     }
 
     int active = 0;
@@ -129,6 +130,14 @@ void Backend::syncFromDevice() {
         }
     }
     m_current = m_profiles[m_current.profileIndex];
+
+    for (int g = 0; g < mk170::kCustomGroupCount; ++g) {
+        QVector<QColor> colors;
+        if (m_transport->readCustomRgb(g, colors)) {
+            m_customColors[g] = colors;
+            m_savedCustomColors[g] = colors;
+        }
+    }
 
     QVector<uint32_t> km;
     if (m_transport->readKeymap(km)) {
@@ -438,14 +447,12 @@ void Backend::applyToKeyboard() {
 
     if (connected()) {
         bool hwOk = true;
-        if (m_current.lightMode == 20 && m_customColors[m_customGroup] != m_savedCustomColors[m_customGroup]) {
-            hwOk = m_transport->writeCustomRgb(m_customGroup, m_customColors[m_customGroup]);
-            if (hwOk)
-                m_savedCustomColors[m_customGroup] = m_customColors[m_customGroup];
-        } else if (m_customColors[m_customGroup] != m_savedCustomColors[m_customGroup]) {
-            hwOk = m_transport->writeCustomRgb(m_customGroup, m_customColors[m_customGroup]);
-            if (hwOk)
-                m_savedCustomColors[m_customGroup] = m_customColors[m_customGroup];
+        for (int g = 0; hwOk && g < mk170::kCustomGroupCount; ++g) {
+            if (m_customColors[g] != m_savedCustomColors[g]) {
+                hwOk = m_transport->writeCustomRgb(g, m_customColors[g]);
+                if (hwOk)
+                    m_savedCustomColors[g] = m_customColors[g];
+            }
         }
         if (hwOk && m_keymap != m_savedKeymap) {
             hwOk = m_transport->writeKeymap(m_keymap);

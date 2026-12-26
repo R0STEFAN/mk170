@@ -226,11 +226,17 @@ public:
         case mk170::Cmd::End:
             ++endCalls;
             break;
-        case mk170::Cmd::ReadDeviceInfo:
-            if (resp) {
-                (*resp)[8] = 1;
-                (*resp)[9] = 4;
+        case mk170::Cmd::GetInfoBlock:
+            if (resp && len >= 10) {
+                (*resp)[8] = 0xaa;
+                (*resp)[9] = 0x55;
+                (*resp)[8 + 8] = 2;
+                (*resp)[8 + 9] = 0;
             }
+            break;
+        case mk170::Cmd::ReadCustomRgb:
+            if (resp && addr + len <= customRgbMem.size())
+                std::memcpy(resp->data() + 8, customRgbMem.constData() + addr, len);
             break;
         case mk170::Cmd::ReadConfig:
             if (resp && addr + len <= configMem.size())
@@ -327,6 +333,9 @@ private slots:
         km[0] = 0x00200004u; // Remap Esc -> A
         const QByteArray rawKm = mk170::encodeKeymap(km);
         QCOMPARE(rawKm.size(), mk170::kKeymapByteSize);
+        QCOMPARE(static_cast<uint8_t>(rawKm[0]), uint8_t(0x20));
+        QCOMPARE(static_cast<uint8_t>(rawKm[1]), uint8_t(0x00));
+        QCOMPARE(static_cast<uint8_t>(rawKm[2]), uint8_t(0x04));
         QCOMPARE(mk170::decodeKeymap(rawKm)[0], 0x00200004u);
 
         auto rgb = mk170::defaultCustomRgb();
@@ -343,7 +352,7 @@ private slots:
         Backend backend(std::move(fake), dir.filePath("profiles.json"));
 
         QVERIFY(backend.connected());
-        QCOMPARE(backend.firmwareVersion(), QString("1.4"));
+        QCOMPARE(backend.firmwareVersion(), QString("2.0"));
         QCOMPARE(backend.lightMode(), 6);
         QCOMPARE(backend.brightness(), 3);
         QCOMPARE(backend.pollingRate(), 1);

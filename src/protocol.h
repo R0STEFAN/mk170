@@ -22,14 +22,14 @@ constexpr int kPacketSize = 64;
 constexpr int kHeaderSize = 8;
 constexpr int kMaxChunkSize = 56; // 0x38 bytes max payload per packet
 constexpr int kProfileBlockSize = 34; // 0x22 bytes
-constexpr int kProfileStride = 33; // 0x21 bytes between profiles
+constexpr int kProfileStride = 64;    // 0x40 bytes between profiles (verified on hardware)
 constexpr int kProfileCount = 3;
 constexpr int kCustomGroupCount = 3;
-constexpr int kKeyMatrixCount = 126; // 0x7e hardware key slots (6 x 21)
-constexpr int kKeymapByteSize = 512; // 0x200 bytes (128 x uint32_t LE)
-constexpr int kCustomRgbByteSize = kKeyMatrixCount * 3; // 378 bytes
+constexpr int kKeyMatrixCount = 128;  // 0x80 hardware wire slots (verified on MK170)
+constexpr int kKeymapByteSize = kKeyMatrixCount * 3;    // 384 bytes (128 x 24-bit BE)
+constexpr int kCustomRgbByteSize = kKeyMatrixCount * 3; // 384 bytes (128 x [R, G, B])
 
-// Command opcodes from MK170_driver.exe (0x47e540..0x480f34).
+// Command opcodes from MK170_driver.exe (0x47e540..0x480f34) verified against live MK170.
 enum class Cmd : uint8_t {
     Begin = 0x01,
     End = 0x02,
@@ -38,7 +38,7 @@ enum class Cmd : uint8_t {
     WriteConfig = 0x06,
     ReadKeymap = 0x07,
     WriteCustomRgb = 0x09,
-    WriteCustomRgbAlt = 0x0a,
+    ReadCustomRgb = 0x0a,
     WriteLiveRgbAlt = 0x0b,
     WriteLiveRgb = 0x12,
     WriteMacro = 0x15,

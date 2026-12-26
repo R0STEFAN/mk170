@@ -139,7 +139,7 @@ bool decodeProfile(const uint8_t *data, int len, KeyboardConfig &out) {
     out.brightness = std::clamp<int>(data[2], 0, 4);
     out.speed = std::clamp<int>(4 - data[3], 0, 4);
     out.direction = std::clamp<int>(data[4], 0, 3);
-    out.multicolor = (data[5] != 0);
+    out.multicolor = (data[5] == 1);
     out.color = QColor(data[6], data[7], data[8]);
     out.zzccLedMode = data[18];
     out.nkro = (data[19] != 0);
@@ -151,15 +151,15 @@ bool decodeProfile(const uint8_t *data, int len, KeyboardConfig &out) {
 }
 
 QByteArray encodeKeymap(const QVector<uint32_t> &assignments) {
+    // Verified on live MK170: 128 wire slots x 3 bytes big-endian (384 bytes total).
     QByteArray raw(kKeymapByteSize, '\0');
     auto *bytes = reinterpret_cast<uint8_t *>(raw.data());
-    const int count = std::min<int>(assignments.size(), kKeymapByteSize / 4);
+    const int count = std::min<int>(assignments.size(), kKeyMatrixCount);
     for (int i = 0; i < count; ++i) {
         const uint32_t v = assignments[i];
-        bytes[i * 4 + 0] = static_cast<uint8_t>(v & 0xffu);
-        bytes[i * 4 + 1] = static_cast<uint8_t>((v >> 8) & 0xffu);
-        bytes[i * 4 + 2] = static_cast<uint8_t>((v >> 16) & 0xffu);
-        bytes[i * 4 + 3] = static_cast<uint8_t>((v >> 24) & 0xffu);
+        bytes[i * 3 + 0] = static_cast<uint8_t>((v >> 16) & 0xffu);
+        bytes[i * 3 + 1] = static_cast<uint8_t>((v >> 8) & 0xffu);
+        bytes[i * 3 + 2] = static_cast<uint8_t>(v & 0xffu);
     }
     return raw;
 }
@@ -167,12 +167,11 @@ QByteArray encodeKeymap(const QVector<uint32_t> &assignments) {
 QVector<uint32_t> decodeKeymap(const QByteArray &raw) {
     QVector<uint32_t> out(kKeyMatrixCount, 0x00200000u);
     const auto *bytes = reinterpret_cast<const uint8_t *>(raw.constData());
-    const int count = std::min<int>(kKeyMatrixCount, raw.size() / 4);
+    const int count = std::min<int>(kKeyMatrixCount, raw.size() / 3);
     for (int i = 0; i < count; ++i) {
-        out[i] = static_cast<uint32_t>(bytes[i * 4 + 0])
-               | (static_cast<uint32_t>(bytes[i * 4 + 1]) << 8)
-               | (static_cast<uint32_t>(bytes[i * 4 + 2]) << 16)
-               | (static_cast<uint32_t>(bytes[i * 4 + 3]) << 24);
+        out[i] = (static_cast<uint32_t>(bytes[i * 3 + 0]) << 16)
+               | (static_cast<uint32_t>(bytes[i * 3 + 1]) << 8)
+               | static_cast<uint32_t>(bytes[i * 3 + 2]);
     }
     return out;
 }
