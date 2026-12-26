@@ -67,23 +67,16 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     connect(m_volumeMonitor, &VolumeMonitor::volumeChangedByUser, this, &Backend::handleVolumeChanged);
     m_volumeMonitor->setEnabled(m_volumeOsdEnabled);
 
-    // EVision firmware drops live cmd 0x12 RAM frames after ~2-3s of silence.
-    // Keepalive refreshes the static F1..F3 flag frame every 1.2s when Always-On is enabled.
-    m_flagKeepaliveTimer = new QTimer(this);
-    m_flagKeepaliveTimer->setInterval(1200);
-    connect(m_flagKeepaliveTimer, &QTimer::timeout, this, [this] {
-        if (m_layoutFlagEnabled && m_layoutFlagAlwaysOn && connected()
-            && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
-            applyLayoutFlagFrame();
-        }
-    });
+    // Show F1..F3 language flag briefly as a 1-second OSD when switching layout.
+    m_flagOsdTimer = new QTimer(this);
+    m_flagOsdTimer->setSingleShot(true);
+    m_flagOsdTimer->setInterval(1000);
+    connect(m_flagOsdTimer, &QTimer::timeout, this, &Backend::clearLayoutFlagOsd);
 
     m_layoutMonitor = new LayoutMonitor(this);
     connect(m_layoutMonitor, &LayoutMonitor::layoutChanged, this, [this](const QString &, const QString &) {
         emit companionChanged();
-        if (m_layoutFlagEnabled && connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
-            applyLayoutFlagFrame();
-        updateFlagKeepaliveTimer();
+        showLayoutFlagOsd();
     });
 
     refreshDevice();
@@ -207,10 +200,6 @@ void Backend::syncFromDevice() {
         m_keymap = km;
         m_savedKeymap = km;
     }
-
-    if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
-        applyLayoutFlagFrame();
-    updateFlagKeepaliveTimer();
 
     setMessage(tr("Connected to MK170 at %1").arg(m_devicePath), false);
 }
@@ -612,7 +601,6 @@ bool Backend::saveLocalPresets() {
         {"liveAnimPreset", m_liveAnimPreset},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
         {"layoutFlagEnabled", m_layoutFlagEnabled},
-        {"layoutFlagAlwaysOn", m_layoutFlagAlwaysOn},
         {"marqueeText", m_marqueeText},
         {"marqueeRainbow", m_marqueeRainbow},
     };
@@ -674,7 +662,6 @@ bool Backend::loadLocalPresets() {
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
         m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
         m_layoutFlagEnabled = comp.value("layoutFlagEnabled").toBool(true);
-        m_layoutFlagAlwaysOn = comp.value("layoutFlagAlwaysOn").toBool(true);
         m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170"));
         m_marqueeRainbow = comp.value("marqueeRainbow").toBool(false);
     }
@@ -826,45 +813,33 @@ void Backend::setLayoutFlagEnabled(bool on) {
     if (m_layoutFlagEnabled == on)
         return;
     m_layoutFlagEnabled = on;
-    updateFlagKeepaliveTimer();
-    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
-        if (on)
-            applyLayoutFlagFrame();
-        else
-            restoreAfterLiveAnimation();
-    }
+    if (on)
+        showLayoutFlagOsd();
+    else
+        clearLayoutFlagOsd();
     saveLocalPresets();
     emit companionChanged();
 }
 
-void Backend::setLayoutFlagAlwaysOn(bool on) {
-    if (m_layoutFlagAlwaysOn == on)
+void Backend::showLayoutFlagOsd() {
+    if (!m_layoutFlagEnabled || !connected() || m_screensaverActive
+        || m_liveAnimRunning || m_volumeOsdActive
+        || !m_layoutMonitor || m_layoutMonitor->languageCode().isEmpty()) {
         return;
-    m_layoutFlagAlwaysOn = on;
-    updateFlagKeepaliveTimer();
-    if (on && m_layoutFlagEnabled && connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
-        applyLayoutFlagFrame();
-    saveLocalPresets();
-    emit companionChanged();
+    }
+    m_layoutFlagOsdActive = true;
+    applyLayoutFlagFrame();
+    m_flagOsdTimer->start();
 }
 
-void Backend::updateFlagKeepaliveTimer() {
-    if (!m_flagKeepaliveTimer)
+void Backend::clearLayoutFlagOsd() {
+    if (m_flagOsdTimer)
+        m_flagOsdTimer->stop();
+    if (!m_layoutFlagOsdActive)
         return;
-    const bool shouldRun = m_layoutFlagEnabled
-                        && m_layoutFlagAlwaysOn
-                        && connected()
-                        && !m_screensaverActive
-                        && !m_liveAnimRunning
-                        && !m_volumeOsdActive
-                        && m_layoutMonitor
-                        && !m_layoutMonitor->languageCode().isEmpty();
-    if (shouldRun) {
-        if (!m_flagKeepaliveTimer->isActive())
-            m_flagKeepaliveTimer->start();
-    } else {
-        m_flagKeepaliveTimer->stop();
-    }
+    m_layoutFlagOsdActive = false;
+    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
+        restoreAfterLiveAnimation();
 }
 
 void Backend::applyLayoutFlagFrame() {
@@ -896,9 +871,8 @@ void Backend::handleVolumeChanged(int percent, bool muted) {
     if (!m_volumeOsdEnabled || !connected() || m_screensaverActive)
         return;
     m_volumeOsdActive = true;
-    updateFlagKeepaliveTimer();
     auto frame = mk170::renderVolumeOsdFrame(m_customColors[m_customGroup], percent, muted, m_livePhase);
-    if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+    if (m_layoutFlagOsdActive && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
         LayoutMonitor::applyFlagOverlay(frame, m_layoutMonitor->languageCode());
     m_transport->writeLiveRgb(frame);
     if (!m_liveTimer->isActive())
@@ -915,7 +889,6 @@ void Backend::clearVolumeOsd() {
         m_liveTimer->stop();
         restoreAfterLiveAnimation();
     }
-    updateFlagKeepaliveTimer();
     emit companionChanged();
 }
 
@@ -926,15 +899,14 @@ void Backend::setLiveAnimRunning(bool running) {
         return;
     m_liveAnimRunning = running;
     if (running && connected()) {
+        clearLayoutFlagOsd();
         m_livePhase = 0.0;
         m_liveTimer->start();
-        updateFlagKeepaliveTimer();
         setMessage(tr("Live per-key animation started (RAM streaming)."), false);
     } else {
         m_liveTimer->stop();
         if (connected())
             restoreAfterLiveAnimation();
-        updateFlagKeepaliveTimer();
         if (running && !connected())
             m_liveAnimRunning = false;
         setMessage(tr("Live per-key animation stopped."), false);
@@ -956,8 +928,8 @@ void Backend::enterScreensaver() {
         m_liveTimer->stop();
         m_liveAnimRunning = false;
     }
+    clearLayoutFlagOsd();
     m_screensaverActive = true;
-    updateFlagKeepaliveTimer();
     const auto &idleCfg = m_profiles[std::clamp(m_screensaverProfile, 0, mk170::kProfileCount - 1)];
     if (m_transport->writeConfig(idleCfg))
         setMessage(tr("Keyboard screensaver active (Profile %1).").arg(m_screensaverProfile + 1), false);
@@ -970,23 +942,15 @@ void Backend::exitScreensaver() {
     m_screensaverActive = false;
     if (connected()) {
         const auto &workCfg = m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)];
-        if (m_transport->writeConfig(workCfg)) {
-            if (m_layoutFlagEnabled && workCfg.lightMode == 20 && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
-                applyLayoutFlagFrame();
+        if (m_transport->writeConfig(workCfg))
             setMessage(tr("Restored active profile %1.").arg(m_activeWorkProfile + 1), false);
-        }
     }
-    updateFlagKeepaliveTimer();
     emit companionChanged();
 }
 
 void Backend::restoreAfterLiveAnimation() {
     if (!connected())
         return;
-    if (m_layoutFlagEnabled && !m_screensaverActive && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty()) {
-        applyLayoutFlagFrame();
-        return;
-    }
     m_transport->writeConfig(m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)]);
 }
 
@@ -1001,7 +965,7 @@ void Backend::stepLiveAnimation() {
     // Volume OSD temporarily takes priority over any background animation.
     if (m_volumeOsdActive) {
         auto osdFrame = mk170::renderVolumeOsdFrame(base, m_currentVolume, m_currentMuted, m_livePhase);
-        if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+        if (m_layoutFlagOsdActive && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
             LayoutMonitor::applyFlagOverlay(osdFrame, m_layoutMonitor->languageCode());
         if (!m_transport->writeLiveRgb(osdFrame)) {
             m_volumeOsdActive = false;
@@ -1073,10 +1037,6 @@ void Backend::stepLiveAnimation() {
     default:
         break;
     }
-
-    // Overlay F1..F3 language flag on top of regular per-key presets (not marquee).
-    if (m_layoutFlagEnabled && m_liveAnimPreset != 5 && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
-        LayoutMonitor::applyFlagOverlay(frame, m_layoutMonitor->languageCode());
 
     if (!m_transport->writeLiveRgb(frame)) {
         m_liveTimer->stop();

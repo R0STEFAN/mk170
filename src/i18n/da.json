@@ -34,8 +34,6 @@
   "Failed to write to MK170: %1": "Kunne ikke skrive til MK170: %1",
   "Fill all": "Fyld alle",
   "Fireworks": "Fyrværkeri",
-  "Flag: OSD only": "Flag: kun OSD",
-  "Flag: always on": "Flag: altid tændt",
   "Function": "Funktionstaster",
   "Hardware ID: Evision MK170 (320f:505b, HID 0xFF1C:0x92)": "Hardware-ID: Evision MK170 (320f:505b, HID 0xFF1C:0x92)",
   "I/O error": "I/O-fejl",
