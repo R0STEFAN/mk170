@@ -91,46 +91,46 @@ public:
     bool lastMessageError() const { return m_lastMessageError; }
 
     int profileIndex() const { return m_current.profileIndex; }
-    void setProfileIndex(int index);
+    Q_INVOKABLE void setProfileIndex(int index);
 
     int lightMode() const { return m_current.lightMode; }
-    void setLightMode(int mode);
+    Q_INVOKABLE void setLightMode(int mode);
 
     int brightness() const { return m_current.brightness; }
-    void setBrightness(int value);
+    Q_INVOKABLE void setBrightness(int value);
 
     int speed() const { return m_current.speed; }
-    void setSpeed(int value);
+    Q_INVOKABLE void setSpeed(int value);
 
     int direction() const { return m_current.direction; }
-    void setDirection(int value);
+    Q_INVOKABLE void setDirection(int value);
 
     bool multicolor() const { return m_current.multicolor; }
-    void setMulticolor(bool on);
+    Q_INVOKABLE void setMulticolor(bool on);
 
     QColor color() const { return m_current.color; }
-    void setColor(const QColor &c);
+    Q_INVOKABLE void setColor(const QColor &c);
 
     bool nkro() const { return m_current.nkro; }
-    void setNkro(bool on);
+    Q_INVOKABLE void setNkro(bool on);
 
     int pollingRate() const { return m_current.pollingRate; }
-    void setPollingRate(int rate);
+    Q_INVOKABLE void setPollingRate(int rate);
 
     bool wasdSwap() const { return m_current.wasdSwap; }
-    void setWasdSwap(bool on);
+    Q_INVOKABLE void setWasdSwap(bool on);
 
     bool winLock() const { return m_current.winLock; }
-    void setWinLock(bool on);
+    Q_INVOKABLE void setWinLock(bool on);
 
     int customGroup() const { return m_customGroup; }
-    void setCustomGroup(int group);
+    Q_INVOKABLE void setCustomGroup(int group);
 
     QColor paintColor() const { return m_paintColor; }
-    void setPaintColor(const QColor &c);
+    Q_INVOKABLE void setPaintColor(const QColor &c);
 
     int selectedKey() const { return m_selectedKey; }
-    void setSelectedKey(int hwIndex);
+    Q_INVOKABLE void setSelectedKey(int hwIndex);
     QString selectedKeyName() const;
     QString selectedKeyCurrentLabel() const;
     QString selectedKeyDefaultLabel() const;

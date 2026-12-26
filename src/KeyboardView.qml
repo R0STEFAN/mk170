@@ -45,6 +45,12 @@ Item {
                 return c
             return base
         }
+        if (root.mode === "lighting" && backend.lightMode !== 0) {
+            const g = root.previewColorForKey(modelData)
+            if (g.r + g.g + g.b > 0.04)
+                return Qt.tint(base, Qt.rgba(g.r, g.g, g.b, theme.light ? 0.35 : 0.42))
+            return base
+        }
         if (root.mode === "remap" && isSelected)
             return theme.accent
         if (root.mode === "remap" && modelData.modified)

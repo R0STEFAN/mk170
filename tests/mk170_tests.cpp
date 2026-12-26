@@ -528,6 +528,31 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
+        // Verify every QML-callable setter is actually invokable via the meta-object (regression test).
+        const QStringList setters = {
+            "setProfileIndex", "setLightMode", "setBrightness", "setSpeed",
+            "setDirection", "setMulticolor", "setColor", "setNkro",
+            "setPollingRate", "setWasdSwap", "setWinLock", "setCustomGroup",
+            "setPaintColor", "setSelectedKey"
+        };
+        for (const QString &name : setters) {
+            bool found = false;
+            const auto *mo = backend.metaObject();
+            for (int i = 0; i < mo->methodCount(); ++i) {
+                if (mo->method(i).name() == name.toLatin1()) {
+                    found = true;
+                    break;
+                }
+            }
+            QVERIFY2(found, qPrintable("Missing Q_INVOKABLE on Backend::" + name));
+        }
+
+        // Exercise switching profile and lighting mode from QML context directly.
+        QMetaObject::invokeMethod(&backend, "setProfileIndex", Q_ARG(int, 1));
+        QCOMPARE(backend.profileIndex(), 1);
+        QMetaObject::invokeMethod(&backend, "setLightMode", Q_ARG(int, 5));
+        QCOMPARE(backend.lightMode(), 5);
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

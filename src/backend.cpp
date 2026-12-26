@@ -139,6 +139,10 @@ void Backend::syncFromDevice() {
         }
     }
 
+    // Profile byte [25] (oldLedMode) holds the active custom RGB group (0..2) on MK170.
+    if (m_current.lightMode == 20 && m_current.oldLedMode >= 0 && m_current.oldLedMode < mk170::kCustomGroupCount)
+        m_customGroup = m_current.oldLedMode;
+
     QVector<uint32_t> km;
     if (m_transport->readKeymap(km)) {
         m_keymap = km;
@@ -249,6 +253,8 @@ void Backend::setCustomGroup(int group) {
     if (m_customGroup == clamped)
         return;
     m_customGroup = clamped;
+    m_current.oldLedMode = clamped;
+    m_profiles[m_current.profileIndex] = m_current;
     emit stateChanged();
     emit keysChanged();
 }
