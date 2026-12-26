@@ -897,7 +897,9 @@ void Backend::handleVolumeChanged(int percent, bool muted) {
         return;
     m_volumeOsdActive = true;
     updateFlagKeepaliveTimer();
-    const auto frame = mk170::renderVolumeOsdFrame(m_customColors[m_customGroup], percent, muted, m_livePhase);
+    auto frame = mk170::renderVolumeOsdFrame(m_customColors[m_customGroup], percent, muted, m_livePhase);
+    if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+        LayoutMonitor::applyFlagOverlay(frame, m_layoutMonitor->languageCode());
     m_transport->writeLiveRgb(frame);
     if (!m_liveTimer->isActive())
         m_liveTimer->start();
@@ -998,7 +1000,9 @@ void Backend::stepLiveAnimation() {
 
     // Volume OSD temporarily takes priority over any background animation.
     if (m_volumeOsdActive) {
-        const auto osdFrame = mk170::renderVolumeOsdFrame(base, m_currentVolume, m_currentMuted, m_livePhase);
+        auto osdFrame = mk170::renderVolumeOsdFrame(base, m_currentVolume, m_currentMuted, m_livePhase);
+        if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
+            LayoutMonitor::applyFlagOverlay(osdFrame, m_layoutMonitor->languageCode());
         if (!m_transport->writeLiveRgb(osdFrame)) {
             m_volumeOsdActive = false;
             m_liveTimer->stop();

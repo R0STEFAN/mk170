@@ -196,11 +196,10 @@ QVector<QColor> renderVolumeOsdFrame(const QVector<QColor> &baseColors,
                                      int percent,
                                      bool muted,
                                      double phase) {
+    // Keep all other keys at full original brightness; only draw the OSD on 1..0.
     QVector<QColor> frame(kKeyMatrixCount, QColor(0, 0, 0));
-    for (int i = 0; i < std::min<int>(baseColors.size(), frame.size()); ++i) {
-        const QColor &b = baseColors[i];
-        frame[i] = QColor(b.red() / 4, b.green() / 4, b.blue() / 4);
-    }
+    for (int i = 0; i < std::min<int>(baseColors.size(), frame.size()); ++i)
+        frame[i] = baseColors[i];
 
     const int clamped = std::clamp(percent, 0, 100);
     const char *stepLabels[10] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
