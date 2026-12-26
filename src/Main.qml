@@ -112,10 +112,19 @@ ApplicationWindow {
         sequence: "Q"
         enabled: !win.typing
         onActivated: {
-            if (backend.dirty)
+            if (backend.dirty) {
                 quitDialog.open()
-            else
+            } else {
+                quitDialog.forceQuit = true
                 Qt.quit()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+Q"
+        onActivated: {
+            quitDialog.forceQuit = true
+            Qt.quit()
         }
     }
     Shortcut {
@@ -1339,6 +1348,19 @@ ApplicationWindow {
                         flat: true
                         Material.roundedScale: theme.radius
                         onClicked: helpPopup.open()
+                    }
+                    Button {
+                        text: qsTr("Quit")
+                        flat: true
+                        Material.roundedScale: theme.radius
+                        onClicked: {
+                            if (backend.dirty) {
+                                quitDialog.open()
+                            } else {
+                                quitDialog.forceQuit = true
+                                Qt.quit()
+                            }
+                        }
                     }
                     Button {
                         text: qsTr("Revert")
