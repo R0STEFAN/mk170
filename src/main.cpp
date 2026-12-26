@@ -14,14 +14,21 @@
 #include "cli.h"
 #include "theme.h"
 #include "translator.h"
+#include "trayicon.h"
 
 int main(int argc, char *argv[]) {
     if (const int cliCode = mk170::maybeRunCli(argc, argv); cliCode >= 0)
         return cliCode;
 
+    bool startInTray = false;
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--tray") == 0)
+            startInTray = true;
+    }
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("mk170");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.2.0");
 
     app.setDesktopFileName("mk170");
     app.setWindowIcon(QIcon::fromTheme("mk170", QIcon(":/mk170.svg")));
@@ -34,14 +41,40 @@ int main(int argc, char *argv[]) {
     Theme theme;
     Backend backend;
 
+    TrayIcon tray;
+    const bool trayReady = tray.registerInTray();
+    app.setQuitOnLastWindowClosed(!(trayReady && backend.closeToTray()));
+
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("trayAvailable", trayReady);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    if (mainWindow && startInTray && trayReady)
+        mainWindow->hide();
+
+    QObject::connect(&tray, &TrayIcon::toggleWindowRequested, &app, [mainWindow] {
+        if (!mainWindow)
+            return;
+        if (mainWindow->isVisible()) {
+            mainWindow->hide();
+        } else {
+            mainWindow->show();
+            mainWindow->raise();
+            mainWindow->requestActivate();
+        }
+    });
+    QObject::connect(&tray, &TrayIcon::toggleScreensaverRequested, &backend, &Backend::toggleScreensaverPreview);
+    QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&backend, &Backend::companionChanged, &app, [&app, &backend, trayReady] {
+        app.setQuitOnLastWindowClosed(!(trayReady && backend.closeToTray()));
+    });
 
     if (const QString shot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT"); !shot.isEmpty()) {
         const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');

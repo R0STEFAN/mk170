@@ -131,6 +131,11 @@ ApplicationWindow {
     }
 
     onClosing: (close) => {
+        if (backend.closeToTray && typeof trayAvailable !== "undefined" && trayAvailable && !quitDialog.forceQuit) {
+            close.accepted = false
+            win.hide()
+            return
+        }
         if (backend.dirty && !quitDialog.forceQuit) {
             close.accepted = false
             quitDialog.open()
@@ -948,6 +953,231 @@ ApplicationWindow {
                                         text: qsTr("Swap WASD and Arrow keys")
                                         checked: backend.wasdSwap
                                         onToggled: backend.setWasdSwap(checked)
+                                    }
+                                }
+                            }
+
+                            // Background companion & idle screensaver card
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: compCol.implicitHeight + 24
+                                color: win.panelColor
+                                border.width: 1
+                                border.color: win.borderColor
+                                radius: theme.radius
+
+                                ColumnLayout {
+                                    id: compCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 6
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label {
+                                            text: qsTr("Background companion & keyboard screensaver")
+                                            font.pixelSize: 14
+                                            font.bold: true
+                                            color: theme.foreground
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Label {
+                                            font.pixelSize: 11
+                                            color: backend.screensaverActive ? theme.accent : win.mutedText
+                                            text: backend.screensaverActive
+                                                  ? qsTr("Screensaver active")
+                                                  : (backend.idleMonitorAvailable
+                                                     ? qsTr("Wayland idle ready")
+                                                     : qsTr("Idle monitor unavailable"))
+                                        }
+                                    }
+
+                                    Switch {
+                                        text: qsTr("Switch to screensaver profile when idle")
+                                        checked: backend.screensaverEnabled
+                                        onToggled: backend.setScreensaverEnabled(checked)
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label {
+                                            text: qsTr("Idle timeout")
+                                            font.pixelSize: 12
+                                            color: win.mutedText
+                                        }
+                                        Slider {
+                                            Layout.fillWidth: true
+                                            from: 1
+                                            to: 60
+                                            stepSize: 1
+                                            value: backend.screensaverTimeout
+                                            onMoved: backend.setScreensaverTimeout(Math.round(value))
+                                        }
+                                        Label {
+                                            Layout.preferredWidth: 64
+                                            horizontalAlignment: Text.AlignRight
+                                            text: qsTr("%1 min").arg(backend.screensaverTimeout)
+                                            font.pixelSize: 12
+                                            color: theme.foreground
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 16
+
+                                        RowLayout {
+                                            spacing: 4
+                                            Label {
+                                                text: qsTr("Main profile:")
+                                                font.pixelSize: 12
+                                                color: win.mutedText
+                                            }
+                                            Repeater {
+                                                model: 3
+                                                Button {
+                                                    id: workProfBtn
+                                                    required property int index
+                                                    Layout.preferredWidth: 34
+                                                    Layout.preferredHeight: 28
+                                                    padding: 0
+                                                    flat: backend.activeWorkProfile !== index
+                                                    highlighted: backend.activeWorkProfile === index
+                                                    Material.roundedScale: theme.radius
+                                                    onClicked: backend.setActiveWorkProfile(index)
+                                                    contentItem: Label {
+                                                        text: String(workProfBtn.index + 1)
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        color: backend.activeWorkProfile === workProfBtn.index ? theme.accentForeground : theme.foreground
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            spacing: 4
+                                            Label {
+                                                text: qsTr("Screensaver profile:")
+                                                font.pixelSize: 12
+                                                color: win.mutedText
+                                            }
+                                            Repeater {
+                                                model: 3
+                                                Button {
+                                                    id: idleProfBtn
+                                                    required property int index
+                                                    Layout.preferredWidth: 34
+                                                    Layout.preferredHeight: 28
+                                                    padding: 0
+                                                    flat: backend.screensaverProfile !== index
+                                                    highlighted: backend.screensaverProfile === index
+                                                    Material.roundedScale: theme.radius
+                                                    onClicked: backend.setScreensaverProfile(index)
+                                                    contentItem: Label {
+                                                        text: String(idleProfBtn.index + 1)
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        color: backend.screensaverProfile === idleProfBtn.index ? theme.accentForeground : theme.foreground
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        Switch {
+                                            text: qsTr("Keep running in tray when closed")
+                                            checked: backend.closeToTray
+                                            onToggled: backend.setCloseToTray(checked)
+                                        }
+                                        Switch {
+                                            text: qsTr("Start in tray on login")
+                                            checked: backend.autostartEnabled
+                                            onToggled: backend.setAutostartEnabled(checked)
+                                        }
+                                        Button {
+                                            text: backend.screensaverActive ? qsTr("Restore main profile") : qsTr("Test screensaver")
+                                            enabled: backend.connected
+                                            Material.roundedScale: theme.radius
+                                            onClicked: backend.toggleScreensaverPreview()
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Per-key live RAM animation card (cmd 0x12)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: animCol.implicitHeight + 24
+                                color: win.panelColor
+                                border.width: 1
+                                border.color: win.borderColor
+                                radius: theme.radius
+
+                                ColumnLayout {
+                                    id: animCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label {
+                                            text: qsTr("Per-key animated presets (live RAM)")
+                                            font.pixelSize: 14
+                                            font.bold: true
+                                            color: theme.foreground
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Button {
+                                            id: liveAnimToggleBtn
+                                            text: backend.liveAnimRunning ? qsTr("Stop animation") : qsTr("Start animation")
+                                            highlighted: backend.liveAnimRunning
+                                            enabled: backend.connected && backend.liveAnimPreset > 0
+                                            Material.roundedScale: theme.radius
+                                            onClicked: backend.setLiveAnimRunning(!backend.liveAnimRunning)
+                                            contentItem: Label {
+                                                text: liveAnimToggleBtn.text
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: backend.liveAnimRunning ? theme.accentForeground : theme.foreground
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Repeater {
+                                            model: [
+                                                { id: 0, label: qsTr("Off") },
+                                                { id: 1, label: qsTr("Pulse WASD & Arrows") },
+                                                { id: 2, label: qsTr("Breathing custom layout") },
+                                                { id: 3, label: qsTr("Rainbow F-row") },
+                                                { id: 4, label: qsTr("Twinkle custom layout") }
+                                            ]
+                                            Button {
+                                                id: animPresetBtn
+                                                required property var modelData
+                                                readonly property bool active: backend.liveAnimPreset === modelData.id
+                                                height: 30
+                                                padding: 10
+                                                flat: !active
+                                                highlighted: active
+                                                Material.roundedScale: theme.radius
+                                                onClicked: backend.setLiveAnimPreset(modelData.id)
+                                                contentItem: Label {
+                                                    text: animPresetBtn.modelData.label
+                                                    font.pixelSize: 12
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    color: animPresetBtn.active ? theme.accentForeground : theme.foreground
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

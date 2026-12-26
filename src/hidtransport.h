@@ -51,6 +51,7 @@ public:
     bool writeKeymap(const QVector<uint32_t> &assignments);
     bool readCustomRgb(int groupIndex, QVector<QColor> &out);
     bool writeCustomRgb(int groupIndex, const QVector<QColor> &colors);
+    bool writeLiveRgb(const QVector<QColor> &colors);
     bool readDeviceInfo(QByteArray &out);
 
 protected:

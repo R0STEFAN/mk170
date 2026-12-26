@@ -12,6 +12,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cmath>
 
 Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
                  const QString &configPath,
@@ -40,10 +41,24 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     m_savedKeymap = m_keymap;
 
     loadLocalPresets();
+    m_autostartEnabled = QFileInfo::exists(autostartPath());
+
+    m_idleMonitor = new IdleMonitor(this);
+    connect(m_idleMonitor, &IdleMonitor::becameIdle, this, &Backend::enterScreensaver);
+    connect(m_idleMonitor, &IdleMonitor::resumed, this, &Backend::exitScreensaver);
+    m_idleMonitor->configure(m_screensaverEnabled, m_screensaverTimeout);
+
+    m_liveTimer = new QTimer(this);
+    m_liveTimer->setInterval(50); // 20 FPS smooth RAM streaming without saturating USB HID.
+    connect(m_liveTimer, &QTimer::timeout, this, &Backend::stepLiveAnimation);
+
     refreshDevice();
 }
 
-Backend::~Backend() = default;
+Backend::~Backend() {
+    if (m_liveTimer)
+        m_liveTimer->stop();
+}
 
 QString Backend::defaultConfigPath() const {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
@@ -550,6 +565,15 @@ bool Backend::saveLocalPresets() {
         kmArr.append(static_cast<double>(code));
     root["keymap"] = kmArr;
 
+    root["companion"] = QJsonObject{
+        {"screensaverEnabled", m_screensaverEnabled},
+        {"screensaverTimeout", m_screensaverTimeout},
+        {"screensaverProfile", m_screensaverProfile},
+        {"activeWorkProfile", m_activeWorkProfile},
+        {"closeToTray", m_closeToTray},
+        {"liveAnimPreset", m_liveAnimPreset},
+    };
+
     QSaveFile file(m_configPath);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
@@ -596,7 +620,253 @@ bool Backend::loadLocalPresets() {
             m_keymap[i] = static_cast<uint32_t>(kmArr[i].toDouble(0x00200000));
         m_savedKeymap = m_keymap;
     }
+
+    const QJsonObject comp = root.value("companion").toObject();
+    if (!comp.isEmpty()) {
+        m_screensaverEnabled = comp.value("screensaverEnabled").toBool(false);
+        m_screensaverTimeout = std::clamp(comp.value("screensaverTimeout").toInt(15), 1, 60);
+        m_screensaverProfile = std::clamp(comp.value("screensaverProfile").toInt(1), 0, mk170::kProfileCount - 1);
+        m_activeWorkProfile = std::clamp(comp.value("activeWorkProfile").toInt(0), 0, mk170::kProfileCount - 1);
+        m_closeToTray = comp.value("closeToTray").toBool(true);
+        m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 4);
+    }
     return true;
+}
+
+QString Backend::autostartPath() const {
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
+    return base + QStringLiteral("/autostart/mk170.desktop");
+}
+
+bool Backend::idleMonitorAvailable() const {
+    return m_idleMonitor && m_idleMonitor->available();
+}
+
+bool Backend::updateAutostartFile(bool enable) {
+    const QString path = autostartPath();
+    if (!enable)
+        return !QFileInfo::exists(path) || QFile::remove(path);
+
+    const QFileInfo info(path);
+    if (!QDir().mkpath(info.absolutePath()))
+        return false;
+
+    const QString exe = QCoreApplication::applicationFilePath();
+    const QByteArray content = QStringLiteral(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=MK170\n"
+        "Comment=Background companion for Evision MK170 RGB keyboard\n"
+        "Exec=\"%1\" --tray\n"
+        "Icon=mk170\n"
+        "Terminal=false\n"
+        "X-GNOME-Autostart-enabled=true\n").arg(exe).toUtf8();
+
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(content);
+    return file.commit();
+}
+
+void Backend::setScreensaverEnabled(bool on) {
+    if (m_screensaverEnabled == on)
+        return;
+    m_screensaverEnabled = on;
+    if (m_idleMonitor)
+        m_idleMonitor->configure(m_screensaverEnabled, m_screensaverTimeout);
+    if (!on && m_screensaverActive)
+        exitScreensaver();
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setScreensaverTimeout(int minutes) {
+    const int clamped = std::clamp(minutes, 1, 60);
+    if (m_screensaverTimeout == clamped)
+        return;
+    m_screensaverTimeout = clamped;
+    if (m_idleMonitor)
+        m_idleMonitor->configure(m_screensaverEnabled, m_screensaverTimeout);
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setScreensaverProfile(int index) {
+    const int clamped = std::clamp(index, 0, mk170::kProfileCount - 1);
+    if (m_screensaverProfile == clamped)
+        return;
+    m_screensaverProfile = clamped;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setActiveWorkProfile(int index) {
+    const int clamped = std::clamp(index, 0, mk170::kProfileCount - 1);
+    if (m_activeWorkProfile == clamped)
+        return;
+    m_activeWorkProfile = clamped;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setCloseToTray(bool on) {
+    if (m_closeToTray == on)
+        return;
+    m_closeToTray = on;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setAutostartEnabled(bool on) {
+    if (m_autostartEnabled == on)
+        return;
+    if (updateAutostartFile(on)) {
+        m_autostartEnabled = on;
+        setMessage(on ? tr("Autostart enabled (starts in tray).") : tr("Autostart disabled."), false);
+        emit companionChanged();
+    } else {
+        setMessage(tr("Could not update autostart entry."), true);
+    }
+}
+
+void Backend::setLiveAnimPreset(int preset) {
+    const int clamped = std::clamp(preset, 0, 4);
+    if (m_liveAnimPreset == clamped)
+        return;
+    m_liveAnimPreset = clamped;
+    if (clamped == 0 && m_liveAnimRunning)
+        setLiveAnimRunning(false);
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setLiveAnimRunning(bool running) {
+    if (running && m_liveAnimPreset == 0)
+        m_liveAnimPreset = 1;
+    if (m_liveAnimRunning == running)
+        return;
+    m_liveAnimRunning = running;
+    if (running && connected()) {
+        m_livePhase = 0.0;
+        m_liveTimer->start();
+        setMessage(tr("Live per-key animation started (RAM streaming)."), false);
+    } else {
+        m_liveTimer->stop();
+        if (connected())
+            restoreAfterLiveAnimation();
+        if (running && !connected())
+            m_liveAnimRunning = false;
+        setMessage(tr("Live per-key animation stopped."), false);
+    }
+    emit companionChanged();
+}
+
+void Backend::toggleScreensaverPreview() {
+    if (m_screensaverActive)
+        exitScreensaver();
+    else
+        enterScreensaver();
+}
+
+void Backend::enterScreensaver() {
+    if (m_screensaverActive || !connected())
+        return;
+    if (m_liveAnimRunning) {
+        m_liveTimer->stop();
+        m_liveAnimRunning = false;
+    }
+    m_screensaverActive = true;
+    const auto &idleCfg = m_profiles[std::clamp(m_screensaverProfile, 0, mk170::kProfileCount - 1)];
+    if (m_transport->writeConfig(idleCfg))
+        setMessage(tr("Keyboard screensaver active (Profile %1).").arg(m_screensaverProfile + 1), false);
+    emit companionChanged();
+}
+
+void Backend::exitScreensaver() {
+    if (!m_screensaverActive)
+        return;
+    m_screensaverActive = false;
+    if (connected()) {
+        const auto &workCfg = m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)];
+        if (m_transport->writeConfig(workCfg))
+            setMessage(tr("Restored active profile %1.").arg(m_activeWorkProfile + 1), false);
+    }
+    emit companionChanged();
+}
+
+void Backend::restoreAfterLiveAnimation() {
+    if (connected())
+        m_transport->writeConfig(m_profiles[std::clamp(m_activeWorkProfile, 0, mk170::kProfileCount - 1)]);
+}
+
+void Backend::stepLiveAnimation() {
+    if (!connected() || !m_liveAnimRunning || m_screensaverActive) {
+        m_liveTimer->stop();
+        return;
+    }
+    m_livePhase += 0.08;
+    const QVector<QColor> &base = m_customColors[m_customGroup];
+    QVector<QColor> frame = base;
+    frame.resize(mk170::kKeyMatrixCount);
+
+    auto scaleColor = [](const QColor &c, double k) {
+        const double clamped = std::clamp(k, 0.0, 1.0);
+        return QColor(static_cast<int>(c.red() * clamped),
+                      static_cast<int>(c.green() * clamped),
+                      static_cast<int>(c.blue() * clamped));
+    };
+
+    const auto &defs = mk170::keyDefinitions();
+    const double maxW = std::max(1, mk170::layoutWidth());
+
+    switch (m_liveAnimPreset) {
+    case 1: { // Pulse WASD & Arrows while preserving rest of custom layout.
+        const double pulse = 0.18 + 0.82 * (0.5 + 0.5 * std::sin(m_livePhase * 2.4));
+        for (const auto &k : defs) {
+            const QString nm = QString::fromUtf8(k.fullName);
+            if (nm == "W" || nm == "A" || nm == "S" || nm == "D"
+                || nm == "Up" || nm == "Down" || nm == "Left" || nm == "Right") {
+                const QColor c = base[k.index].rgb() == qRgb(0, 0, 0) ? QColor(0, 220, 255) : base[k.index];
+                frame[k.index] = scaleColor(c, pulse);
+            }
+        }
+        break;
+    }
+    case 2: { // Breathing across the entire custom per-key RGB layout.
+        const double pulse = 0.12 + 0.88 * (0.5 + 0.5 * std::sin(m_livePhase * 1.6));
+        for (int i = 0; i < frame.size(); ++i)
+            frame[i] = scaleColor(base[i], pulse);
+        break;
+    }
+    case 3: { // Animated rainbow wave on top F-row only; keep typing keys calm & static.
+        for (const auto &k : defs) {
+            if (k.y < 16) {
+                const double nx = static_cast<double>(k.x) / maxW;
+                const double hue = std::fmod(nx - m_livePhase * 0.25 + 10.0, 1.0);
+                frame[k.index] = QColor::fromHslF(hue, 0.95, 0.52);
+            }
+        }
+        break;
+    }
+    case 4: { // Subtle starlight shimmer over the custom per-key layout.
+        for (const auto &k : defs) {
+            const double tw = 0.45 + 0.55 * (0.5 + 0.5 * std::sin(m_livePhase * (1.2 + (k.index % 5) * 0.35) + k.index * 2.17));
+            frame[k.index] = scaleColor(base[k.index], tw);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+
+    if (!m_transport->writeLiveRgb(frame)) {
+        m_liveTimer->stop();
+        m_liveAnimRunning = false;
+        setMessage(tr("Stopped live animation: %1").arg(m_transport->lastError()), true);
+        emit companionChanged();
+    }
 }
 
 void Backend::copyUdevCommand() {

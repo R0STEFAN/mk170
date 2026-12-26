@@ -1,11 +1,13 @@
 #pragma once
 
 #include "hidtransport.h"
+#include "idlemonitor.h"
 #include "protocol.h"
 
 #include <QColor>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -69,6 +71,20 @@ class Backend : public QObject {
     Q_PROPERTY(bool modeSupportsSpeed READ modeSupportsSpeed NOTIFY stateChanged)
     Q_PROPERTY(bool modeSupportsDirection READ modeSupportsDirection NOTIFY stateChanged)
     Q_PROPERTY(bool modeSupportsRainbow READ modeSupportsRainbow NOTIFY stateChanged)
+
+    // Background companion & idle screensaver.
+    Q_PROPERTY(bool screensaverEnabled READ screensaverEnabled WRITE setScreensaverEnabled NOTIFY companionChanged)
+    Q_PROPERTY(int screensaverTimeout READ screensaverTimeout WRITE setScreensaverTimeout NOTIFY companionChanged)
+    Q_PROPERTY(int screensaverProfile READ screensaverProfile WRITE setScreensaverProfile NOTIFY companionChanged)
+    Q_PROPERTY(int activeWorkProfile READ activeWorkProfile WRITE setActiveWorkProfile NOTIFY companionChanged)
+    Q_PROPERTY(bool screensaverActive READ screensaverActive NOTIFY companionChanged)
+    Q_PROPERTY(bool idleMonitorAvailable READ idleMonitorAvailable NOTIFY companionChanged)
+    Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY companionChanged)
+    Q_PROPERTY(bool autostartEnabled READ autostartEnabled WRITE setAutostartEnabled NOTIFY companionChanged)
+
+    // Per-key live RAM animation presets (cmd 0x12).
+    Q_PROPERTY(int liveAnimPreset READ liveAnimPreset WRITE setLiveAnimPreset NOTIFY companionChanged)
+    Q_PROPERTY(bool liveAnimRunning READ liveAnimRunning NOTIFY companionChanged)
 
 public:
     explicit Backend(std::unique_ptr<mk170::HidTransport> transport = nullptr,
@@ -149,6 +165,33 @@ public:
     bool modeSupportsDirection() const;
     bool modeSupportsRainbow() const;
 
+    bool screensaverEnabled() const { return m_screensaverEnabled; }
+    Q_INVOKABLE void setScreensaverEnabled(bool on);
+
+    int screensaverTimeout() const { return m_screensaverTimeout; }
+    Q_INVOKABLE void setScreensaverTimeout(int minutes);
+
+    int screensaverProfile() const { return m_screensaverProfile; }
+    Q_INVOKABLE void setScreensaverProfile(int index);
+
+    int activeWorkProfile() const { return m_activeWorkProfile; }
+    Q_INVOKABLE void setActiveWorkProfile(int index);
+
+    bool screensaverActive() const { return m_screensaverActive; }
+    bool idleMonitorAvailable() const;
+
+    bool closeToTray() const { return m_closeToTray; }
+    Q_INVOKABLE void setCloseToTray(bool on);
+
+    bool autostartEnabled() const { return m_autostartEnabled; }
+    Q_INVOKABLE void setAutostartEnabled(bool on);
+
+    int liveAnimPreset() const { return m_liveAnimPreset; }
+    Q_INVOKABLE void setLiveAnimPreset(int preset);
+    bool liveAnimRunning() const { return m_liveAnimRunning; }
+
+    Q_INVOKABLE void toggleScreensaverPreview();
+    Q_INVOKABLE void setLiveAnimRunning(bool running);
     Q_INVOKABLE void refreshDevice();
     Q_INVOKABLE void applyToKeyboard();
     Q_INVOKABLE void revertChanges();
@@ -180,15 +223,35 @@ signals:
     void paintColorChanged();
     void selectedKeyChanged();
     void messageChanged();
+    void companionChanged();
 
 private:
     void syncFromDevice();
     void setMessage(const QString &msg, bool isError = false);
     const mk170::LightModeDef *currentModeDef() const;
     QString defaultConfigPath() const;
+    QString autostartPath() const;
+    bool updateAutostartFile(bool enable);
+    void enterScreensaver();
+    void exitScreensaver();
+    void stepLiveAnimation();
+    void restoreAfterLiveAnimation();
 
     std::unique_ptr<mk170::HidTransport> m_transport;
     QString m_configPath;
+    IdleMonitor *m_idleMonitor = nullptr;
+    QTimer *m_liveTimer = nullptr;
+    double m_livePhase = 0.0;
+
+    bool m_screensaverEnabled = false;
+    int m_screensaverTimeout = 15;
+    int m_screensaverProfile = 1; // Profile 2 (Wave)
+    int m_activeWorkProfile = 0;  // Profile 1 (Custom)
+    bool m_screensaverActive = false;
+    bool m_closeToTray = true;
+    bool m_autostartEnabled = false;
+    int m_liveAnimPreset = 0;
+    bool m_liveAnimRunning = false;
 
     mk170::DeviceStatus m_status = mk170::DeviceStatus::NotFound;
     QString m_devicePath;

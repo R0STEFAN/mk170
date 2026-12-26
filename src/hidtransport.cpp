@@ -176,6 +176,12 @@ bool HidTransport::writeCustomRgb(int groupIndex, const QVector<QColor> &colors)
     return ok && ended;
 }
 
+bool HidTransport::writeLiveRgb(const QVector<QColor> &colors) {
+    // Streams directly to RAM via cmd 0x12 without Begin/End or flash writes.
+    const QByteArray raw = encodeCustomRgb(colors);
+    return writeBlock(Cmd::WriteLiveRgb, 0, raw);
+}
+
 bool HidTransport::readDeviceInfo(QByteArray &out) {
     return readBlock(Cmd::GetInfoBlock, 0, kProfileBlockSize, out);
 }

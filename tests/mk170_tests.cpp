@@ -533,7 +533,10 @@ private slots:
             "setProfileIndex", "setLightMode", "setBrightness", "setSpeed",
             "setDirection", "setMulticolor", "setColor", "setNkro",
             "setPollingRate", "setWasdSwap", "setWinLock", "setCustomGroup",
-            "setPaintColor", "setSelectedKey"
+            "setPaintColor", "setSelectedKey",
+            "setScreensaverEnabled", "setScreensaverTimeout", "setScreensaverProfile",
+            "setActiveWorkProfile", "setCloseToTray", "setAutostartEnabled",
+            "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview"
         };
         for (const QString &name : setters) {
             bool found = false;
