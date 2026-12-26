@@ -60,8 +60,8 @@ QString Backend::statusCode() const {
 QString Backend::udevInstallCommand() const {
     return QStringLiteral(
         "echo 'KERNEL==\"hidraw*\", ATTRS{idVendor}==\"320f\", ATTRS{idProduct}==\"505b\", "
-        "MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/99-evision-mk170.rules "
-        "&& sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw");
+        "MODE=\"0660\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/70-evision-mk170.rules "
+        "&& sudo udevadm control --reload-rules && sudo udevadm trigger --action=change --subsystem-match=hidraw");
 }
 
 bool Backend::dirty() const {
