@@ -92,10 +92,11 @@ int maybeRunCli(int argc, char *argv[]) {
             obj["detail"] = probe.detail;
         if (probe.status == DeviceStatus::Connected) {
             QByteArray info;
-            if (hid.readDeviceInfo(info) && info.size() >= 2) {
+            if (hid.readDeviceInfo(info) && info.size() >= 10
+                && static_cast<uint8_t>(info[0]) == 0xaa && static_cast<uint8_t>(info[1]) == 0x55) {
                 obj["firmware"] = QStringLiteral("%1.%2")
-                                      .arg(static_cast<uint8_t>(info[0]))
-                                      .arg(static_cast<uint8_t>(info[1]));
+                                      .arg(static_cast<uint8_t>(info[8]))
+                                      .arg(static_cast<uint8_t>(info[9]));
             }
             int active = 0;
             if (hid.readActiveProfile(active))
