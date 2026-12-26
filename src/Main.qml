@@ -28,6 +28,7 @@ ApplicationWindow {
     // 0: Lighting, 1: Per-Key RGB, 2: Key Remap, 3: System
     property int activeTab: 0
     property string keyFilterGroup: "All"
+    property bool quitting: false
 
     readonly property bool typing: helpPopup.opened || quitDialog.opened || resetDialog.opened || marqueeField.activeFocus
 
@@ -140,12 +141,14 @@ ApplicationWindow {
     }
 
     onClosing: (close) => {
-        if (backend.closeToTray && typeof trayAvailable !== "undefined" && trayAvailable && !quitDialog.forceQuit) {
+        if (win.quitting || quitDialog.forceQuit)
+            return
+        if (backend.closeToTray && typeof trayAvailable !== "undefined" && trayAvailable) {
             close.accepted = false
             win.hide()
             return
         }
-        if (backend.dirty && !quitDialog.forceQuit) {
+        if (backend.dirty) {
             close.accepted = false
             quitDialog.open()
         }

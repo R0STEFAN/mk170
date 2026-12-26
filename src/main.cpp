@@ -71,7 +71,11 @@ int main(int argc, char *argv[]) {
         }
     });
     QObject::connect(&tray, &TrayIcon::toggleScreensaverRequested, &backend, &Backend::toggleScreensaverPreview);
-    QObject::connect(&tray, &TrayIcon::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&tray, &TrayIcon::quitRequested, &app, [&app, mainWindow] {
+        if (mainWindow)
+            mainWindow->setProperty("quitting", true);
+        app.quit();
+    });
     QObject::connect(&backend, &Backend::companionChanged, &app, [&app, &backend, trayReady] {
         app.setQuitOnLastWindowClosed(!(trayReady && backend.closeToTray()));
     });

@@ -60,7 +60,7 @@ int maybeRunCli(int argc, char *argv[]) {
         args << QString::fromLocal8Bit(argv[i]);
 
     const QString cmd = args.first();
-    if (cmd == "open")
+    if (cmd == "open" || cmd == "--tray")
         return -1;
 
     if (cmd == "--help" || cmd == "-h" || cmd == "help") {

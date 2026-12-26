@@ -18,12 +18,14 @@
 #include <memory>
 
 #include "backend.h"
+#include "cli.h"
 #include "hidtransport.h"
 #include "layoutmonitor.h"
 #include "marquee.h"
 #include "protocol.h"
 #include "theme.h"
 #include "translator.h"
+#include "trayicon.h"
 
 namespace {
 
@@ -562,6 +564,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("trayAvailable", true);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -622,8 +625,34 @@ private slots:
         QMetaObject::invokeMethod(&backend, "setLightMode", Q_ARG(int, 5));
         QCOMPARE(backend.lightMode(), 5);
 
+        // Regression: normal close hides to tray when closeToTray is true, while tray Quit
+        // sets win.quitting = true and must be accepted even when dirty & closeToTray are set.
+        backend.setCloseToTray(true);
+        QVERIFY(backend.dirty());
+        QVERIFY(window->isVisible());
+        QVERIFY(!window->close());
+        QVERIFY(!window->isVisible());
+
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->setProperty("quitting", true);
+        QVERIFY(window->close());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void trayMenuQuitAndTrayFlag() {
+        // Regression: --tray must be handed off to the GUI instead of failing CLI parsing.
+        char prog[] = "mk170";
+        char flag[] = "--tray";
+        char *argv[] = {prog, flag};
+        QCOMPARE(mk170::maybeRunCli(2, argv), -1);
+
+        TrayMenu menu;
+        QSignalSpy quitSpy(&menu, &TrayMenu::quitRequested);
+        menu.Event(4, QStringLiteral("clicked"), QDBusVariant(), 0);
+        QCOMPARE(quitSpy.count(), 1);
     }
 };
 
