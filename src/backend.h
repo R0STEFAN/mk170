@@ -1,0 +1,215 @@
+#pragma once
+
+#include "hidtransport.h"
+#include "protocol.h"
+
+#include <QColor>
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+#include <array>
+#include <memory>
+
+class Backend : public QObject {
+    Q_OBJECT
+
+    // Connection state.
+    Q_PROPERTY(bool connected READ connected NOTIFY connectionChanged)
+    Q_PROPERTY(bool permissionDenied READ permissionDenied NOTIFY connectionChanged)
+    Q_PROPERTY(QString devicePath READ devicePath NOTIFY connectionChanged)
+    Q_PROPERTY(QString statusCode READ statusCode NOTIFY connectionChanged)
+    Q_PROPERTY(QString statusDetail READ statusDetail NOTIFY connectionChanged)
+    Q_PROPERTY(QString firmwareVersion READ firmwareVersion NOTIFY connectionChanged)
+    Q_PROPERTY(QString udevRule READ udevRule CONSTANT)
+    Q_PROPERTY(QString udevInstallCommand READ udevInstallCommand CONSTANT)
+
+    // Dirty/busy feedback.
+    Q_PROPERTY(bool dirty READ dirty NOTIFY stateChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString lastMessage READ lastMessage NOTIFY messageChanged)
+    Q_PROPERTY(bool lastMessageError READ lastMessageError NOTIFY messageChanged)
+
+    // Active profile & lighting state.
+    Q_PROPERTY(int profileIndex READ profileIndex WRITE setProfileIndex NOTIFY stateChanged)
+    Q_PROPERTY(int lightMode READ lightMode WRITE setLightMode NOTIFY stateChanged)
+    Q_PROPERTY(int brightness READ brightness WRITE setBrightness NOTIFY stateChanged)
+    Q_PROPERTY(int speed READ speed WRITE setSpeed NOTIFY stateChanged)
+    Q_PROPERTY(int direction READ direction WRITE setDirection NOTIFY stateChanged)
+    Q_PROPERTY(bool multicolor READ multicolor WRITE setMulticolor NOTIFY stateChanged)
+    Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY stateChanged)
+
+    // System settings.
+    Q_PROPERTY(bool nkro READ nkro WRITE setNkro NOTIFY stateChanged)
+    Q_PROPERTY(int pollingRate READ pollingRate WRITE setPollingRate NOTIFY stateChanged)
+    Q_PROPERTY(bool wasdSwap READ wasdSwap WRITE setWasdSwap NOTIFY stateChanged)
+    Q_PROPERTY(bool winLock READ winLock WRITE setWinLock NOTIFY stateChanged)
+
+    // Per-key RGB & key remapping.
+    Q_PROPERTY(int customGroup READ customGroup WRITE setCustomGroup NOTIFY stateChanged)
+    Q_PROPERTY(QColor paintColor READ paintColor WRITE setPaintColor NOTIFY paintColorChanged)
+    Q_PROPERTY(int selectedKey READ selectedKey WRITE setSelectedKey NOTIFY selectedKeyChanged)
+    Q_PROPERTY(QString selectedKeyName READ selectedKeyName NOTIFY selectedKeyChanged)
+    Q_PROPERTY(QString selectedKeyCurrentLabel READ selectedKeyCurrentLabel NOTIFY stateChanged)
+    Q_PROPERTY(QString selectedKeyDefaultLabel READ selectedKeyDefaultLabel NOTIFY selectedKeyChanged)
+    Q_PROPERTY(uint selectedKeyCode READ selectedKeyCode NOTIFY stateChanged)
+    Q_PROPERTY(bool selectedKeyModified READ selectedKeyModified NOTIFY stateChanged)
+
+    // Models for QML.
+    Q_PROPERTY(QVariantList keysModel READ keysModel NOTIFY keysChanged)
+    Q_PROPERTY(QVariantList lightModesModel READ lightModesModel CONSTANT)
+    Q_PROPERTY(QVariantList keyAssignModel READ keyAssignModel CONSTANT)
+    Q_PROPERTY(int keyboardWidth READ keyboardWidth CONSTANT)
+    Q_PROPERTY(int keyboardHeight READ keyboardHeight CONSTANT)
+    Q_PROPERTY(int modifiedKeyCount READ modifiedKeyCount NOTIFY stateChanged)
+
+    // Current mode metadata.
+    Q_PROPERTY(bool modeSupportsColor READ modeSupportsColor NOTIFY stateChanged)
+    Q_PROPERTY(bool modeSupportsSpeed READ modeSupportsSpeed NOTIFY stateChanged)
+    Q_PROPERTY(bool modeSupportsDirection READ modeSupportsDirection NOTIFY stateChanged)
+    Q_PROPERTY(bool modeSupportsRainbow READ modeSupportsRainbow NOTIFY stateChanged)
+
+public:
+    explicit Backend(std::unique_ptr<mk170::HidTransport> transport = nullptr,
+                     const QString &configPath = QString(),
+                     QObject *parent = nullptr);
+    ~Backend() override;
+
+    bool connected() const { return m_status == mk170::DeviceStatus::Connected; }
+    bool permissionDenied() const { return m_status == mk170::DeviceStatus::PermissionDenied; }
+    QString devicePath() const { return m_devicePath; }
+    QString statusCode() const;
+    QString statusDetail() const { return m_statusDetail; }
+    QString firmwareVersion() const { return m_firmwareVersion; }
+    QString udevRule() const { return mk170::udevRuleText(); }
+    QString udevInstallCommand() const;
+
+    bool dirty() const;
+    bool busy() const { return m_busy; }
+    QString lastMessage() const { return m_lastMessage; }
+    bool lastMessageError() const { return m_lastMessageError; }
+
+    int profileIndex() const { return m_current.profileIndex; }
+    void setProfileIndex(int index);
+
+    int lightMode() const { return m_current.lightMode; }
+    void setLightMode(int mode);
+
+    int brightness() const { return m_current.brightness; }
+    void setBrightness(int value);
+
+    int speed() const { return m_current.speed; }
+    void setSpeed(int value);
+
+    int direction() const { return m_current.direction; }
+    void setDirection(int value);
+
+    bool multicolor() const { return m_current.multicolor; }
+    void setMulticolor(bool on);
+
+    QColor color() const { return m_current.color; }
+    void setColor(const QColor &c);
+
+    bool nkro() const { return m_current.nkro; }
+    void setNkro(bool on);
+
+    int pollingRate() const { return m_current.pollingRate; }
+    void setPollingRate(int rate);
+
+    bool wasdSwap() const { return m_current.wasdSwap; }
+    void setWasdSwap(bool on);
+
+    bool winLock() const { return m_current.winLock; }
+    void setWinLock(bool on);
+
+    int customGroup() const { return m_customGroup; }
+    void setCustomGroup(int group);
+
+    QColor paintColor() const { return m_paintColor; }
+    void setPaintColor(const QColor &c);
+
+    int selectedKey() const { return m_selectedKey; }
+    void setSelectedKey(int hwIndex);
+    QString selectedKeyName() const;
+    QString selectedKeyCurrentLabel() const;
+    QString selectedKeyDefaultLabel() const;
+    uint selectedKeyCode() const;
+    bool selectedKeyModified() const;
+
+    QVariantList keysModel() const;
+    QVariantList lightModesModel() const;
+    QVariantList keyAssignModel() const;
+    int keyboardWidth() const { return mk170::layoutWidth(); }
+    int keyboardHeight() const { return mk170::layoutHeight(); }
+    int modifiedKeyCount() const;
+
+    bool modeSupportsColor() const;
+    bool modeSupportsSpeed() const;
+    bool modeSupportsDirection() const;
+    bool modeSupportsRainbow() const;
+
+    Q_INVOKABLE void refreshDevice();
+    Q_INVOKABLE void applyToKeyboard();
+    Q_INVOKABLE void revertChanges();
+    Q_INVOKABLE void resetProfileToDefaults();
+
+    // Per-key RGB actions.
+    Q_INVOKABLE void paintKey(int hwIndex);
+    Q_INVOKABLE void paintKeyWithColor(int hwIndex, const QColor &c);
+    Q_INVOKABLE void fillCustomRgb(const QColor &c);
+    Q_INVOKABLE void clearCustomRgb();
+
+    // Key remapping actions.
+    Q_INVOKABLE void assignKey(int hwIndex, uint code);
+    Q_INVOKABLE void resetKey(int hwIndex);
+    Q_INVOKABLE void resetAllKeys();
+
+    // Local preset persistence.
+    Q_INVOKABLE bool saveLocalPresets();
+    Q_INVOKABLE bool loadLocalPresets();
+
+    // Clipboard helper for udev command.
+    Q_INVOKABLE void copyUdevCommand();
+
+signals:
+    void connectionChanged();
+    void stateChanged();
+    void keysChanged();
+    void busyChanged();
+    void paintColorChanged();
+    void selectedKeyChanged();
+    void messageChanged();
+
+private:
+    void syncFromDevice();
+    void setMessage(const QString &msg, bool isError = false);
+    const mk170::LightModeDef *currentModeDef() const;
+    QString defaultConfigPath() const;
+
+    std::unique_ptr<mk170::HidTransport> m_transport;
+    QString m_configPath;
+
+    mk170::DeviceStatus m_status = mk170::DeviceStatus::NotFound;
+    QString m_devicePath;
+    QString m_statusDetail;
+    QString m_firmwareVersion;
+
+    bool m_busy = false;
+    QString m_lastMessage;
+    bool m_lastMessageError = false;
+
+    std::array<mk170::KeyboardConfig, mk170::kProfileCount> m_profiles;
+    std::array<mk170::KeyboardConfig, mk170::kProfileCount> m_savedProfiles;
+    mk170::KeyboardConfig m_current;
+
+    int m_customGroup = 0;
+    std::array<QVector<QColor>, mk170::kCustomGroupCount> m_customColors;
+    std::array<QVector<QColor>, mk170::kCustomGroupCount> m_savedCustomColors;
+
+    QVector<uint32_t> m_keymap;
+    QVector<uint32_t> m_savedKeymap;
+
+    QColor m_paintColor = QColor(0, 180, 255);
+    int m_selectedKey = 0; // Esc
+};

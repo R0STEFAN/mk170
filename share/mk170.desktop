@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=MK170
+Name[uk]=MK170
+Name[da]=MK170
+Comment=Configure Evision MK170 RGB keyboard
+Comment[uk]=Налаштування RGB-клавіатури Evision MK170
+Comment[da]=Konfigurer Evision MK170 RGB-tastatur
+Exec=mk170
+Icon=mk170
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=keyboard;rgb;mk170;evision;remap;
