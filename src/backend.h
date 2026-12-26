@@ -97,6 +97,7 @@ class Backend : public QObject {
 
     // Language flag indicator on F1..F3 (UK: F1 blue, F2 yellow; EN: F1 red, F2 white, F3 blue).
     Q_PROPERTY(bool layoutFlagEnabled READ layoutFlagEnabled WRITE setLayoutFlagEnabled NOTIFY companionChanged)
+    Q_PROPERTY(bool layoutFlagAlwaysOn READ layoutFlagAlwaysOn WRITE setLayoutFlagAlwaysOn NOTIFY companionChanged)
     Q_PROPERTY(QString activeLayoutCode READ activeLayoutCode NOTIFY companionChanged)
     Q_PROPERTY(QString activeLayoutName READ activeLayoutName NOTIFY companionChanged)
 
@@ -216,6 +217,8 @@ public:
 
     bool layoutFlagEnabled() const { return m_layoutFlagEnabled; }
     Q_INVOKABLE void setLayoutFlagEnabled(bool on);
+    bool layoutFlagAlwaysOn() const { return m_layoutFlagAlwaysOn; }
+    Q_INVOKABLE void setLayoutFlagAlwaysOn(bool on);
     QString activeLayoutCode() const;
     QString activeLayoutName() const;
 
@@ -269,6 +272,7 @@ private:
     void handleVolumeChanged(int percent, bool muted);
     void clearVolumeOsd();
     void applyLayoutFlagFrame();
+    void updateFlagKeepaliveTimer();
 
     std::unique_ptr<mk170::HidTransport> m_transport;
     QString m_configPath;
@@ -277,6 +281,7 @@ private:
     LayoutMonitor *m_layoutMonitor = nullptr;
     QTimer *m_liveTimer = nullptr;
     QTimer *m_osdTimer = nullptr;
+    QTimer *m_flagKeepaliveTimer = nullptr;
     double m_livePhase = 0.0;
     int m_marqueeScroll = -19;
     int m_marqueeTick = 0;
@@ -293,6 +298,7 @@ private:
     bool m_volumeOsdEnabled = true;
     bool m_volumeOsdActive = false;
     bool m_layoutFlagEnabled = true;
+    bool m_layoutFlagAlwaysOn = true;
     int m_currentVolume = 20;
     bool m_currentMuted = false;
     QString m_marqueeText = QStringLiteral("MK170");

@@ -17,6 +17,7 @@ class LayoutMonitor : public QObject {
 
 public:
     explicit LayoutMonitor(QObject *parent = nullptr);
+    ~LayoutMonitor() override;
 
     QString activeKeymap() const { return m_activeKeymap; }
     QString languageCode() const { return m_languageCode; }

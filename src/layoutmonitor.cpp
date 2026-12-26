@@ -18,6 +18,13 @@ LayoutMonitor::LayoutMonitor(QObject *parent) : QObject(parent) {
     connectEventSocket();
 }
 
+LayoutMonitor::~LayoutMonitor() {
+    if (m_query) {
+        m_query->kill();
+        m_query->waitForFinished(300);
+    }
+}
+
 QString LayoutMonitor::classifyLayout(const QString &keymap) {
     const QString k = keymap.toLower();
     if (k.contains(QLatin1String("ukrain")) || k == QLatin1String("ua")

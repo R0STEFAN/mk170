@@ -34,6 +34,8 @@
   "Failed to write to MK170: %1": "Помилка запису в MK170: %1",
   "Fill all": "Заповнити все",
   "Fireworks": "Феєрверки",
+  "Flag: OSD only": "Прапор: лише OSD",
+  "Flag: always on": "Прапор: постійно",
   "Function": "Функційні",
   "Hardware ID: Evision MK170 (320f:505b, HID 0xFF1C:0x92)": "ID пристрою: Evision MK170 (320f:505b, HID 0xFF1C:0x92)",
   "I/O error": "Помилка I/O",

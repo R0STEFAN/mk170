@@ -1119,6 +1119,12 @@ ApplicationWindow {
                                             checked: backend.layoutFlagEnabled
                                             onToggled: backend.setLayoutFlagEnabled(checked)
                                         }
+                                        Switch {
+                                            text: backend.layoutFlagAlwaysOn ? qsTr("Flag: always on") : qsTr("Flag: OSD only")
+                                            enabled: backend.layoutFlagEnabled
+                                            checked: backend.layoutFlagAlwaysOn
+                                            onToggled: backend.setLayoutFlagAlwaysOn(checked)
+                                        }
                                         Button {
                                             text: backend.screensaverActive ? qsTr("Restore main profile") : qsTr("Test screensaver")
                                             enabled: backend.connected

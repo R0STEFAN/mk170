@@ -602,7 +602,7 @@ private slots:
             "setActiveWorkProfile", "setCloseToTray", "setAutostartEnabled",
             "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
             "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd",
-            "setLayoutFlagEnabled"
+            "setLayoutFlagEnabled", "setLayoutFlagAlwaysOn"
         };
         for (const QString &name : setters) {
             bool found = false;

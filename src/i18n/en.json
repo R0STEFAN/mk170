@@ -34,6 +34,8 @@
   "Failed to write to MK170: %1": "Failed to write to MK170: %1",
   "Fill all": "Fill all",
   "Fireworks": "Fireworks",
+  "Flag: OSD only": "Flag: OSD only",
+  "Flag: always on": "Flag: always on",
   "Function": "Function",
   "Hardware ID: Evision MK170 (320f:505b, HID 0xFF1C:0x92)": "Hardware ID: Evision MK170 (320f:505b, HID 0xFF1C:0x92)",
   "I/O error": "I/O error",

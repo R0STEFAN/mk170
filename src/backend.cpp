@@ -67,11 +67,23 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     connect(m_volumeMonitor, &VolumeMonitor::volumeChangedByUser, this, &Backend::handleVolumeChanged);
     m_volumeMonitor->setEnabled(m_volumeOsdEnabled);
 
+    // EVision firmware drops live cmd 0x12 RAM frames after ~2-3s of silence.
+    // Keepalive refreshes the static F1..F3 flag frame every 1.2s when Always-On is enabled.
+    m_flagKeepaliveTimer = new QTimer(this);
+    m_flagKeepaliveTimer->setInterval(1200);
+    connect(m_flagKeepaliveTimer, &QTimer::timeout, this, [this] {
+        if (m_layoutFlagEnabled && m_layoutFlagAlwaysOn && connected()
+            && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
+            applyLayoutFlagFrame();
+        }
+    });
+
     m_layoutMonitor = new LayoutMonitor(this);
     connect(m_layoutMonitor, &LayoutMonitor::layoutChanged, this, [this](const QString &, const QString &) {
         emit companionChanged();
         if (m_layoutFlagEnabled && connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
             applyLayoutFlagFrame();
+        updateFlagKeepaliveTimer();
     });
 
     refreshDevice();
@@ -198,6 +210,7 @@ void Backend::syncFromDevice() {
 
     if (m_layoutFlagEnabled && m_layoutMonitor && !m_layoutMonitor->languageCode().isEmpty())
         applyLayoutFlagFrame();
+    updateFlagKeepaliveTimer();
 
     setMessage(tr("Connected to MK170 at %1").arg(m_devicePath), false);
 }
@@ -599,6 +612,7 @@ bool Backend::saveLocalPresets() {
         {"liveAnimPreset", m_liveAnimPreset},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
         {"layoutFlagEnabled", m_layoutFlagEnabled},
+        {"layoutFlagAlwaysOn", m_layoutFlagAlwaysOn},
         {"marqueeText", m_marqueeText},
         {"marqueeRainbow", m_marqueeRainbow},
     };
@@ -660,6 +674,7 @@ bool Backend::loadLocalPresets() {
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
         m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
         m_layoutFlagEnabled = comp.value("layoutFlagEnabled").toBool(true);
+        m_layoutFlagAlwaysOn = comp.value("layoutFlagAlwaysOn").toBool(true);
         m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170"));
         m_marqueeRainbow = comp.value("marqueeRainbow").toBool(false);
     }
@@ -811,6 +826,7 @@ void Backend::setLayoutFlagEnabled(bool on) {
     if (m_layoutFlagEnabled == on)
         return;
     m_layoutFlagEnabled = on;
+    updateFlagKeepaliveTimer();
     if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
         if (on)
             applyLayoutFlagFrame();
@@ -819,6 +835,36 @@ void Backend::setLayoutFlagEnabled(bool on) {
     }
     saveLocalPresets();
     emit companionChanged();
+}
+
+void Backend::setLayoutFlagAlwaysOn(bool on) {
+    if (m_layoutFlagAlwaysOn == on)
+        return;
+    m_layoutFlagAlwaysOn = on;
+    updateFlagKeepaliveTimer();
+    if (on && m_layoutFlagEnabled && connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive)
+        applyLayoutFlagFrame();
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::updateFlagKeepaliveTimer() {
+    if (!m_flagKeepaliveTimer)
+        return;
+    const bool shouldRun = m_layoutFlagEnabled
+                        && m_layoutFlagAlwaysOn
+                        && connected()
+                        && !m_screensaverActive
+                        && !m_liveAnimRunning
+                        && !m_volumeOsdActive
+                        && m_layoutMonitor
+                        && !m_layoutMonitor->languageCode().isEmpty();
+    if (shouldRun) {
+        if (!m_flagKeepaliveTimer->isActive())
+            m_flagKeepaliveTimer->start();
+    } else {
+        m_flagKeepaliveTimer->stop();
+    }
 }
 
 void Backend::applyLayoutFlagFrame() {
@@ -850,6 +896,7 @@ void Backend::handleVolumeChanged(int percent, bool muted) {
     if (!m_volumeOsdEnabled || !connected() || m_screensaverActive)
         return;
     m_volumeOsdActive = true;
+    updateFlagKeepaliveTimer();
     const auto frame = mk170::renderVolumeOsdFrame(m_customColors[m_customGroup], percent, muted, m_livePhase);
     m_transport->writeLiveRgb(frame);
     if (!m_liveTimer->isActive())
@@ -866,6 +913,7 @@ void Backend::clearVolumeOsd() {
         m_liveTimer->stop();
         restoreAfterLiveAnimation();
     }
+    updateFlagKeepaliveTimer();
     emit companionChanged();
 }
 
@@ -878,11 +926,13 @@ void Backend::setLiveAnimRunning(bool running) {
     if (running && connected()) {
         m_livePhase = 0.0;
         m_liveTimer->start();
+        updateFlagKeepaliveTimer();
         setMessage(tr("Live per-key animation started (RAM streaming)."), false);
     } else {
         m_liveTimer->stop();
         if (connected())
             restoreAfterLiveAnimation();
+        updateFlagKeepaliveTimer();
         if (running && !connected())
             m_liveAnimRunning = false;
         setMessage(tr("Live per-key animation stopped."), false);
@@ -905,6 +955,7 @@ void Backend::enterScreensaver() {
         m_liveAnimRunning = false;
     }
     m_screensaverActive = true;
+    updateFlagKeepaliveTimer();
     const auto &idleCfg = m_profiles[std::clamp(m_screensaverProfile, 0, mk170::kProfileCount - 1)];
     if (m_transport->writeConfig(idleCfg))
         setMessage(tr("Keyboard screensaver active (Profile %1).").arg(m_screensaverProfile + 1), false);
@@ -923,6 +974,7 @@ void Backend::exitScreensaver() {
             setMessage(tr("Restored active profile %1.").arg(m_activeWorkProfile + 1), false);
         }
     }
+    updateFlagKeepaliveTimer();
     emit companionChanged();
 }
 
