@@ -3,6 +3,7 @@
 #include "hidtransport.h"
 #include "idlemonitor.h"
 #include "protocol.h"
+#include "volumemonitor.h"
 
 #include <QColor>
 #include <QObject>
@@ -85,6 +86,13 @@ class Backend : public QObject {
     // Per-key live RAM animation presets (cmd 0x12).
     Q_PROPERTY(int liveAnimPreset READ liveAnimPreset WRITE setLiveAnimPreset NOTIFY companionChanged)
     Q_PROPERTY(bool liveAnimRunning READ liveAnimRunning NOTIFY companionChanged)
+
+    // Volume OSD on number row 1..0 & scrolling pixel marquee.
+    Q_PROPERTY(bool volumeOsdEnabled READ volumeOsdEnabled WRITE setVolumeOsdEnabled NOTIFY companionChanged)
+    Q_PROPERTY(int currentVolume READ currentVolume NOTIFY companionChanged)
+    Q_PROPERTY(bool currentMuted READ currentMuted NOTIFY companionChanged)
+    Q_PROPERTY(QString marqueeText READ marqueeText WRITE setMarqueeText NOTIFY companionChanged)
+    Q_PROPERTY(bool marqueeRainbow READ marqueeRainbow WRITE setMarqueeRainbow NOTIFY companionChanged)
 
 public:
     explicit Backend(std::unique_ptr<mk170::HidTransport> transport = nullptr,
@@ -190,6 +198,17 @@ public:
     Q_INVOKABLE void setLiveAnimPreset(int preset);
     bool liveAnimRunning() const { return m_liveAnimRunning; }
 
+    bool volumeOsdEnabled() const { return m_volumeOsdEnabled; }
+    Q_INVOKABLE void setVolumeOsdEnabled(bool on);
+    int currentVolume() const { return m_currentVolume; }
+    bool currentMuted() const { return m_currentMuted; }
+
+    QString marqueeText() const { return m_marqueeText; }
+    Q_INVOKABLE void setMarqueeText(const QString &text);
+    bool marqueeRainbow() const { return m_marqueeRainbow; }
+    Q_INVOKABLE void setMarqueeRainbow(bool on);
+
+    Q_INVOKABLE void previewVolumeOsd();
     Q_INVOKABLE void toggleScreensaverPreview();
     Q_INVOKABLE void setLiveAnimRunning(bool running);
     Q_INVOKABLE void refreshDevice();
@@ -236,12 +255,18 @@ private:
     void exitScreensaver();
     void stepLiveAnimation();
     void restoreAfterLiveAnimation();
+    void handleVolumeChanged(int percent, bool muted);
+    void clearVolumeOsd();
 
     std::unique_ptr<mk170::HidTransport> m_transport;
     QString m_configPath;
     IdleMonitor *m_idleMonitor = nullptr;
+    VolumeMonitor *m_volumeMonitor = nullptr;
     QTimer *m_liveTimer = nullptr;
+    QTimer *m_osdTimer = nullptr;
     double m_livePhase = 0.0;
+    int m_marqueeScroll = -18;
+    int m_marqueeTick = 0;
 
     bool m_screensaverEnabled = false;
     int m_screensaverTimeout = 15;
@@ -252,6 +277,12 @@ private:
     bool m_autostartEnabled = false;
     int m_liveAnimPreset = 0;
     bool m_liveAnimRunning = false;
+    bool m_volumeOsdEnabled = true;
+    bool m_volumeOsdActive = false;
+    int m_currentVolume = 20;
+    bool m_currentMuted = false;
+    QString m_marqueeText = QStringLiteral("MK170 OMARCHY");
+    bool m_marqueeRainbow = true;
 
     mk170::DeviceStatus m_status = mk170::DeviceStatus::NotFound;
     QString m_devicePath;

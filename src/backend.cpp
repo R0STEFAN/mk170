@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "marquee.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -51,6 +52,20 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
     m_liveTimer = new QTimer(this);
     m_liveTimer->setInterval(50); // 20 FPS smooth RAM streaming without saturating USB HID.
     connect(m_liveTimer, &QTimer::timeout, this, &Backend::stepLiveAnimation);
+
+    m_osdTimer = new QTimer(this);
+    m_osdTimer->setSingleShot(true);
+    m_osdTimer->setInterval(2000);
+    connect(m_osdTimer, &QTimer::timeout, this, &Backend::clearVolumeOsd);
+
+    m_volumeMonitor = new VolumeMonitor(this);
+    connect(m_volumeMonitor, &VolumeMonitor::volumeUpdated, this, [this](int pct, bool muted) {
+        m_currentVolume = pct;
+        m_currentMuted = muted;
+        emit companionChanged();
+    });
+    connect(m_volumeMonitor, &VolumeMonitor::volumeChangedByUser, this, &Backend::handleVolumeChanged);
+    m_volumeMonitor->setEnabled(m_volumeOsdEnabled);
 
     refreshDevice();
 }
@@ -572,6 +587,9 @@ bool Backend::saveLocalPresets() {
         {"activeWorkProfile", m_activeWorkProfile},
         {"closeToTray", m_closeToTray},
         {"liveAnimPreset", m_liveAnimPreset},
+        {"volumeOsdEnabled", m_volumeOsdEnabled},
+        {"marqueeText", m_marqueeText},
+        {"marqueeRainbow", m_marqueeRainbow},
     };
 
     QSaveFile file(m_configPath);
@@ -628,7 +646,10 @@ bool Backend::loadLocalPresets() {
         m_screensaverProfile = std::clamp(comp.value("screensaverProfile").toInt(1), 0, mk170::kProfileCount - 1);
         m_activeWorkProfile = std::clamp(comp.value("activeWorkProfile").toInt(0), 0, mk170::kProfileCount - 1);
         m_closeToTray = comp.value("closeToTray").toBool(true);
-        m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 4);
+        m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
+        m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
+        m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170 OMARCHY"));
+        m_marqueeRainbow = comp.value("marqueeRainbow").toBool(true);
     }
     return true;
 }
@@ -732,13 +753,76 @@ void Backend::setAutostartEnabled(bool on) {
 }
 
 void Backend::setLiveAnimPreset(int preset) {
-    const int clamped = std::clamp(preset, 0, 4);
+    const int clamped = std::clamp(preset, 0, 5);
     if (m_liveAnimPreset == clamped)
         return;
     m_liveAnimPreset = clamped;
+    m_marqueeScroll = -18;
+    m_marqueeTick = 0;
     if (clamped == 0 && m_liveAnimRunning)
         setLiveAnimRunning(false);
     saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setVolumeOsdEnabled(bool on) {
+    if (m_volumeOsdEnabled == on)
+        return;
+    m_volumeOsdEnabled = on;
+    if (m_volumeMonitor)
+        m_volumeMonitor->setEnabled(on);
+    if (!on && m_volumeOsdActive)
+        clearVolumeOsd();
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMarqueeText(const QString &text) {
+    if (m_marqueeText == text)
+        return;
+    m_marqueeText = text;
+    m_marqueeScroll = -18;
+    m_marqueeTick = 0;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMarqueeRainbow(bool on) {
+    if (m_marqueeRainbow == on)
+        return;
+    m_marqueeRainbow = on;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::previewVolumeOsd() {
+    if (!connected())
+        return;
+    handleVolumeChanged(m_currentVolume, m_currentMuted);
+}
+
+void Backend::handleVolumeChanged(int percent, bool muted) {
+    m_currentVolume = percent;
+    m_currentMuted = muted;
+    if (!m_volumeOsdEnabled || !connected() || m_screensaverActive)
+        return;
+    m_volumeOsdActive = true;
+    const auto frame = mk170::renderVolumeOsdFrame(m_customColors[m_customGroup], percent, muted, m_livePhase);
+    m_transport->writeLiveRgb(frame);
+    if (!m_liveTimer->isActive())
+        m_liveTimer->start();
+    m_osdTimer->start();
+    emit companionChanged();
+}
+
+void Backend::clearVolumeOsd() {
+    if (!m_volumeOsdActive)
+        return;
+    m_volumeOsdActive = false;
+    if (!m_liveAnimRunning) {
+        m_liveTimer->stop();
+        restoreAfterLiveAnimation();
+    }
     emit companionChanged();
 }
 
@@ -802,12 +886,23 @@ void Backend::restoreAfterLiveAnimation() {
 }
 
 void Backend::stepLiveAnimation() {
-    if (!connected() || !m_liveAnimRunning || m_screensaverActive) {
+    if (!connected() || (!m_liveAnimRunning && !m_volumeOsdActive) || m_screensaverActive) {
         m_liveTimer->stop();
         return;
     }
     m_livePhase += 0.08;
     const QVector<QColor> &base = m_customColors[m_customGroup];
+
+    // Volume OSD temporarily takes priority over any background animation.
+    if (m_volumeOsdActive) {
+        const auto osdFrame = mk170::renderVolumeOsdFrame(base, m_currentVolume, m_currentMuted, m_livePhase);
+        if (!m_transport->writeLiveRgb(osdFrame)) {
+            m_volumeOsdActive = false;
+            m_liveTimer->stop();
+        }
+        return;
+    }
+
     QVector<QColor> frame = base;
     frame.resize(mk170::kKeyMatrixCount);
 
@@ -854,6 +949,17 @@ void Backend::stepLiveAnimation() {
         for (const auto &k : defs) {
             const double tw = 0.45 + 0.55 * (0.5 + 0.5 * std::sin(m_livePhase * (1.2 + (k.index % 5) * 0.35) + k.index * 2.17));
             frame[k.index] = scaleColor(base[k.index], tw);
+        }
+        break;
+    }
+    case 5: { // Scrolling 5x5 pixel-text marquee across the keyboard.
+        const QString text = m_marqueeText.trimmed().isEmpty() ? QStringLiteral("MK170") : m_marqueeText;
+        frame = mk170::renderMarqueeFrame(text, m_marqueeScroll, base, m_current.color, m_marqueeRainbow, m_livePhase);
+        if (++m_marqueeTick >= 3) { // ~6.6 cols/sec readable scroll speed
+            m_marqueeTick = 0;
+            ++m_marqueeScroll;
+            if (m_marqueeScroll > mk170::marqueeWidth(text) + 2)
+                m_marqueeScroll = -18;
         }
         break;
     }

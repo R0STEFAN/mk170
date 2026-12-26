@@ -29,7 +29,7 @@ ApplicationWindow {
     property int activeTab: 0
     property string keyFilterGroup: "All"
 
-    readonly property bool typing: helpPopup.opened || quitDialog.opened || resetDialog.opened
+    readonly property bool typing: helpPopup.opened || quitDialog.opened || resetDialog.opened || marqueeField.activeFocus
 
     readonly property var colorSwatches: [
         "#ff3b30", "#ff9500", "#ffd60a", "#34c759",
@@ -1098,11 +1098,22 @@ ApplicationWindow {
                                             checked: backend.autostartEnabled
                                             onToggled: backend.setAutostartEnabled(checked)
                                         }
+                                        Switch {
+                                            text: qsTr("Volume OSD on keys 1–0")
+                                            checked: backend.volumeOsdEnabled
+                                            onToggled: backend.setVolumeOsdEnabled(checked)
+                                        }
                                         Button {
                                             text: backend.screensaverActive ? qsTr("Restore main profile") : qsTr("Test screensaver")
                                             enabled: backend.connected
                                             Material.roundedScale: theme.radius
                                             onClicked: backend.toggleScreensaverPreview()
+                                        }
+                                        Button {
+                                            text: qsTr("Test volume (%1%)").arg(backend.currentVolume)
+                                            enabled: backend.connected && backend.volumeOsdEnabled
+                                            Material.roundedScale: theme.radius
+                                            onClicked: backend.previewVolumeOsd()
                                         }
                                     }
                                 }
@@ -1157,7 +1168,8 @@ ApplicationWindow {
                                                 { id: 1, label: qsTr("Pulse WASD & Arrows") },
                                                 { id: 2, label: qsTr("Breathing custom layout") },
                                                 { id: 3, label: qsTr("Rainbow F-row") },
-                                                { id: 4, label: qsTr("Twinkle custom layout") }
+                                                { id: 4, label: qsTr("Twinkle custom layout") },
+                                                { id: 5, label: qsTr("Scrolling text") }
                                             ]
                                             Button {
                                                 id: animPresetBtn
@@ -1176,6 +1188,40 @@ ApplicationWindow {
                                                     verticalAlignment: Text.AlignVCenter
                                                     color: animPresetBtn.active ? theme.accentForeground : theme.foreground
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    // Scrolling pixel-text marquee input
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+                                        visible: backend.liveAnimPreset === 5
+
+                                        TextField {
+                                            id: marqueeField
+                                            Layout.fillWidth: true
+                                            placeholderText: qsTr("Marquee text (Latin / Ukrainian)")
+                                            text: backend.marqueeText
+                                            onTextEdited: backend.setMarqueeText(text)
+                                            onAccepted: {
+                                                backend.setLiveAnimPreset(5)
+                                                backend.setLiveAnimRunning(true)
+                                                focus = false
+                                            }
+                                        }
+                                        Switch {
+                                            text: qsTr("Rainbow")
+                                            checked: backend.marqueeRainbow
+                                            onToggled: backend.setMarqueeRainbow(checked)
+                                        }
+                                        Button {
+                                            text: qsTr("Run text")
+                                            enabled: backend.connected
+                                            Material.roundedScale: theme.radius
+                                            onClicked: {
+                                                backend.setLiveAnimPreset(5)
+                                                backend.setLiveAnimRunning(true)
                                             }
                                         }
                                     }

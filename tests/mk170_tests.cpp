@@ -19,6 +19,7 @@
 
 #include "backend.h"
 #include "hidtransport.h"
+#include "marquee.h"
 #include "protocol.h"
 #include "theme.h"
 #include "translator.h"
@@ -345,6 +346,44 @@ private slots:
         QCOMPARE(mk170::decodeCustomRgb(rawRgb)[0], QColor(255, 10, 20));
     }
 
+    void volumeOsdAndMarqueeRender() {
+        const QVector<QColor> base(mk170::kKeyMatrixCount, QColor(0, 0, 80));
+
+        // 50% volume lights keys 1..5 brightly and keeps 6..0 dim.
+        const auto osd50 = mk170::renderVolumeOsdFrame(base, 50, false, 0.0);
+        int key1 = -1, key5 = -1, key6 = -1, key0 = -1;
+        for (const auto &k : mk170::keyDefinitions()) {
+            if (qstrcmp(k.fullName, "1") == 0) key1 = k.index;
+            if (qstrcmp(k.fullName, "5") == 0) key5 = k.index;
+            if (qstrcmp(k.fullName, "6") == 0) key6 = k.index;
+            if (qstrcmp(k.fullName, "0") == 0) key0 = k.index;
+        }
+        QVERIFY(key1 >= 0 && key5 >= 0 && key6 >= 0 && key0 >= 0);
+        QVERIFY(osd50[key1].green() > 150);
+        QVERIFY(osd50[key5].green() > 150);
+        QVERIFY(osd50[key6].red() < 40 && osd50[key6].green() < 40);
+        QVERIFY(osd50[key0].red() < 40 && osd50[key0].green() < 40);
+
+        // Muted renders red on 1..0.
+        const auto osdMute = mk170::renderVolumeOsdFrame(base, 80, true, 0.5);
+        QVERIFY(osdMute[key1].red() > 50 && osdMute[key1].green() == 0);
+        QVERIFY(osdMute[key0].red() > 50 && osdMute[key0].green() == 0);
+
+        // Marquee renders lit pixels for both Latin and Ukrainian Cyrillic text.
+        QVERIFY(mk170::marqueeWidth(QStringLiteral("HI")) == 12);
+        const auto mLatin = mk170::renderMarqueeFrame(QStringLiteral("HI"), 0, base, QColor(255, 0, 255), false, 0.0);
+        int litLatin = 0;
+        for (const auto &c : mLatin)
+            if (c.red() > 200 && c.blue() > 200) ++litLatin;
+        QVERIFY(litLatin > 5);
+
+        const auto mUkr = mk170::renderMarqueeFrame(QStringLiteral("ПРИВІТ"), 0, base, QColor(0, 255, 255), false, 0.0);
+        int litUkr = 0;
+        for (const auto &c : mUkr)
+            if (c.green() > 200 && c.blue() > 200) ++litUkr;
+        QVERIFY(litUkr > 5);
+    }
+
     void backendSyncsAndWritesViaTransport() {
         QTemporaryDir dir;
         auto fake = std::make_unique<FakeHidTransport>();
@@ -536,7 +575,8 @@ private slots:
             "setPaintColor", "setSelectedKey",
             "setScreensaverEnabled", "setScreensaverTimeout", "setScreensaverProfile",
             "setActiveWorkProfile", "setCloseToTray", "setAutostartEnabled",
-            "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview"
+            "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
+            "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd"
         };
         for (const QString &name : setters) {
             bool found = false;
