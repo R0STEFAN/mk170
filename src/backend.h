@@ -94,7 +94,8 @@ class Backend : public QObject {
     Q_PROPERTY(int musicMode READ musicMode WRITE setMusicMode NOTIFY companionChanged)
     Q_PROPERTY(bool musicRunning READ musicRunning NOTIFY companionChanged)
     Q_PROPERTY(int musicSensitivity READ musicSensitivity WRITE setMusicSensitivity NOTIFY companionChanged)
-    Q_PROPERTY(bool musicRainbow READ musicRainbow WRITE setMusicRainbow NOTIFY companionChanged)
+    Q_PROPERTY(int musicColorMode READ musicColorMode WRITE setMusicColorMode NOTIFY companionChanged)
+    Q_PROPERTY(QColor musicColor READ musicColor WRITE setMusicColor NOTIFY companionChanged)
 
     // Volume OSD on number row 1..0 & scrolling pixel marquee.
     Q_PROPERTY(bool volumeOsdEnabled READ volumeOsdEnabled WRITE setVolumeOsdEnabled NOTIFY companionChanged)
@@ -234,8 +235,10 @@ public:
     Q_INVOKABLE void setMusicRunning(bool running);
     int musicSensitivity() const { return m_musicSensitivity; }
     Q_INVOKABLE void setMusicSensitivity(int percent);
-    bool musicRainbow() const { return m_musicRainbow; }
-    Q_INVOKABLE void setMusicRainbow(bool on);
+    int musicColorMode() const { return m_musicColorMode; }
+    Q_INVOKABLE void setMusicColorMode(int mode);
+    QColor musicColor() const { return m_musicColor; }
+    Q_INVOKABLE void setMusicColor(const QColor &c);
 
     Q_INVOKABLE void previewVolumeOsd();
     Q_INVOKABLE void toggleScreensaverPreview();
@@ -315,7 +318,8 @@ private:
     int m_musicMode = 0;
     bool m_musicRunning = false;
     int m_musicSensitivity = 100;
-    bool m_musicRainbow = false;
+    int m_musicColorMode = 0; // 0=default, 1=rainbow, 2=single color
+    QColor m_musicColor = QColor(0, 180, 255);
     bool m_volumeOsdEnabled = true;
     bool m_volumeOsdActive = false;
     bool m_layoutFlagEnabled = true;

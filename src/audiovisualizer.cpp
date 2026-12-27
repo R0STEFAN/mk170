@@ -25,12 +25,30 @@ QColor blendColor(const QColor &a, const QColor &b, double t) {
                   static_cast<int>(a.blue() + (b.blue() - a.blue()) * k));
 }
 
-// Vertical VU gradient: emerald green -> amber yellow -> bright red.
+// Vertical/horizontal VU gradient: emerald green -> amber yellow -> bright red.
 QColor meterColor(double level) {
     const double t = std::clamp(level, 0.0, 1.0);
     if (t < 0.55)
         return blendColor(QColor(0, 220, 95), QColor(255, 210, 0), t / 0.55);
     return blendColor(QColor(255, 210, 0), QColor(255, 36, 48), (t - 0.55) / 0.45);
+}
+
+// Resolves color according to Default / Rainbow / Single-color modes.
+QColor resolveColor(int colorMode,
+                    const QColor &defaultCol,
+                    double rainbowPos,
+                    const QColor &customColor,
+                    double phase) {
+    if (colorMode == AudioVisualizer::ColorRainbow) {
+        const double hue = std::fmod(rainbowPos + phase * 0.08 + 10.0, 1.0);
+        return QColor::fromHslF(hue, 0.96, 0.52);
+    }
+    if (colorMode == AudioVisualizer::ColorSingle) {
+        return (customColor.isValid() && customColor.rgb() != qRgb(0, 0, 0))
+                   ? customColor
+                   : QColor(0, 180, 255);
+    }
+    return defaultCol;
 }
 
 // Standard iterative radix-2 Cooley-Tukey FFT on a Hann-windowed real buffer.
@@ -66,7 +84,9 @@ void fftInPlace(QVector<std::complex<double>> &buf) {
 AudioVisualizer::AudioVisualizer(QObject *parent)
     : QObject(parent),
       m_ring(kFftSize, 0.0f),
-      m_bands(kBandCount, 0.0f) {
+      m_bands(kBandCount, 0.0f),
+      m_waveHistory(kHistoryWidth, 0.0f),
+      m_hueHistory(kHistoryWidth, 0.0f) {
     m_available = !QStandardPaths::findExecutable(QStringLiteral("parec")).isEmpty();
 }
 
@@ -83,6 +103,12 @@ void AudioVisualizer::resetState() {
     m_bands.fill(0.0f);
     m_energy = 0.0f;
     m_bass = 0.0f;
+    m_prevBass = 0.0f;
+    m_rippleCooldown = 0;
+    m_ripples.clear();
+    m_waveTick = 0;
+    m_waveHistory.fill(0.0f);
+    m_hueHistory.fill(0.0f);
 }
 
 void AudioVisualizer::setRunning(bool on) {
@@ -157,6 +183,56 @@ void AudioVisualizer::decayStep() {
         b *= 0.88f;
     m_energy *= 0.88f;
     m_bass *= 0.84f;
+}
+
+void AudioVisualizer::advanceVisuals() {
+    // 1. Beat-triggered expanding ripples (Windows Media Player style).
+    if (m_rippleCooldown > 0)
+        --m_rippleCooldown;
+
+    const bool beatHit = (m_bass > 0.26f && (m_bass - m_prevBass > 0.06f))
+                         || (m_bass > 0.62f && m_rippleCooldown == 0);
+    if (beatHit && m_rippleCooldown == 0) {
+        Ripple r;
+        r.radius = 0.02f;
+        r.strength = std::clamp(m_bass * 1.15f, 0.5f, 1.0f);
+        r.hue = m_nextRippleHue;
+        m_nextRippleHue = std::fmod(m_nextRippleHue + 0.14f, 1.0f);
+        m_ripples.append(r);
+        if (m_ripples.size() > 6)
+            m_ripples.removeFirst();
+        m_rippleCooldown = 5; // max ~4 rings/sec so rings stay distinct and clean
+    }
+    m_prevBass = m_bass;
+
+    for (int i = m_ripples.size() - 1; i >= 0; --i) {
+        m_ripples[i].radius += 0.085f;
+        m_ripples[i].strength *= 0.955f;
+        if (m_ripples[i].radius > 1.45f || m_ripples[i].strength < 0.08f)
+            m_ripples.removeAt(i);
+    }
+
+    // 2. Scrolling oscilloscope/waterfall history (shifts right->left at ~10 cols/sec).
+    if (++m_waveTick >= 2) {
+        m_waveTick = 0;
+        if (!m_waveHistory.isEmpty()) {
+            m_waveHistory.removeFirst();
+            m_waveHistory.append(m_energy);
+        }
+        float wSum = 0.0f;
+        float cSum = 0.0f;
+        for (int b = 0; b < m_bands.size(); ++b) {
+            wSum += m_bands[b];
+            cSum += m_bands[b] * static_cast<float>(b);
+        }
+        const float centroid = (wSum > 0.001f)
+                                   ? std::clamp(cSum / (wSum * std::max(1, static_cast<int>(m_bands.size() - 1))), 0.0f, 1.0f)
+                                   : 0.0f;
+        if (!m_hueHistory.isEmpty()) {
+            m_hueHistory.removeFirst();
+            m_hueHistory.append(centroid);
+        }
+    }
 }
 
 QVector<float> AudioVisualizer::fftMagnitudes(const QVector<float> &samples) {
@@ -235,9 +311,11 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
                                              const QVector<float> &bands,
                                              float energy,
                                              float bass,
-                                             const QVector<QColor> &base,
-                                             const QColor &accent,
-                                             bool rainbow,
+                                             const QVector<Ripple> &ripples,
+                                             const QVector<float> &waveHistory,
+                                             const QVector<float> &hueHistory,
+                                             int colorMode,
+                                             const QColor &customColor,
                                              double phase) {
     QVector<QColor> frame(mk170::kKeyMatrixCount, QColor(0, 0, 0));
     const auto &defs = mk170::keyDefinitions();
@@ -245,61 +323,31 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
     const double maxH = std::max(1, mk170::layoutHeight());
     const int nBands = std::max(1, static_cast<int>(bands.size()));
 
-    auto bandAt = [&](double nx) -> float {
+    auto bandAt = [&](double t) -> float {
         if (bands.isEmpty())
             return 0.0f;
-        const double pos = std::clamp(nx, 0.0, 1.0) * (nBands - 1);
+        const double pos = std::clamp(t, 0.0, 1.0) * (nBands - 1);
         const int i0 = static_cast<int>(pos);
         const int i1 = std::min(nBands - 1, i0 + 1);
         const double frac = pos - i0;
         return static_cast<float>(bands[i0] * (1.0 - frac) + bands[i1] * frac);
     };
 
-    const QColor fallbackAccent = (accent.isValid() && accent.rgb() != qRgb(0, 0, 0))
-                                      ? accent
-                                      : QColor(0, 190, 255);
-
     switch (mode) {
     case Equalizer: {
-        // 16 vertical spectrum bars rising from bottom row (ny=1) to F-row (ny=0).
+        // Vertical 16-band spectrum bars rising from bottom row (ny=1) to F-row (ny=0).
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double ny = (k.y + k.height * 0.5) / maxH;
-            const double rowFromBottom = 1.0 - ny; // ~0.08 bottom .. ~0.92 top
+            const double rowFromBottom = 1.0 - ny;
             const double level = std::clamp(static_cast<double>(bandAt(nx)), 0.0, 1.0);
-            const double cellStart = rowFromBottom - 0.14;
-            const double cellFill = std::clamp((level - cellStart) / 0.18, 0.0, 1.0);
+            const double cellFill = std::clamp((level - (rowFromBottom - 0.14)) / 0.18, 0.0, 1.0);
 
             if (cellFill > 0.02) {
-                const QColor col = rainbow
-                                       ? QColor::fromHslF(std::fmod(nx * 0.85 + phase * 0.08, 1.0), 0.96, 0.52)
-                                       : meterColor(rowFromBottom);
+                const QColor col = resolveColor(colorMode, meterColor(rowFromBottom), nx * 0.85, customColor, phase);
                 frame[k.index] = scaleColor(col, cellFill);
             } else {
                 frame[k.index] = QColor(4, 5, 7);
-            }
-        }
-        break;
-    }
-    case BassPulse: {
-        // Beat-reactive pulse radiating subtly from the center over dimmed custom layout.
-        const double beat = std::clamp(static_cast<double>(bass), 0.0, 1.0);
-        for (const auto &k : defs) {
-            const double nx = (k.x + k.width * 0.5) / maxW;
-            const double ny = (k.y + k.height * 0.5) / maxH;
-            const double dist = std::hypot((nx - 0.5) * 1.6, ny - 0.5);
-            const double wave = std::clamp(1.0 - dist * 0.55, 0.25, 1.0);
-            const double intensity = std::clamp(0.14 + beat * 0.95 * wave, 0.0, 1.0);
-
-            QColor baseCol = (k.index < base.size()) ? base[k.index] : QColor(0, 0, 0);
-            if (rainbow) {
-                const double hue = std::fmod(dist * 0.45 - phase * 0.12 + 10.0, 1.0);
-                frame[k.index] = scaleColor(QColor::fromHslF(hue, 0.95, 0.52), intensity);
-            } else if (baseCol.rgb() != qRgb(0, 0, 0)) {
-                const QColor pulsed = blendColor(baseCol, fallbackAccent, beat * 0.65);
-                frame[k.index] = scaleColor(pulsed, std::clamp(0.16 + beat * 0.9, 0.0, 1.0));
-            } else {
-                frame[k.index] = scaleColor(fallbackAccent, beat * wave);
             }
         }
         break;
@@ -309,14 +357,11 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
         const double amp = std::clamp(static_cast<double>(energy) * 1.1, 0.0, 1.0);
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
-            const double dist = std::abs(nx - 0.5) * 2.0; // 0 center .. 1 edges
-            const double localBoost = bandAt(dist) * 0.22;
-            const double threshold = std::clamp(amp + localBoost, 0.0, 1.0);
+            const double dist = std::abs(nx - 0.5) * 2.0;
+            const double threshold = std::clamp(amp + bandAt(dist) * 0.22, 0.0, 1.0);
             const double fill = std::clamp((threshold - dist + 0.10) / 0.18, 0.0, 1.0);
             if (fill > 0.02) {
-                const QColor col = rainbow
-                                       ? QColor::fromHslF(std::fmod(dist * 0.72 + phase * 0.12, 1.0), 0.96, 0.52)
-                                       : meterColor(dist);
+                const QColor col = resolveColor(colorMode, meterColor(dist), dist * 0.72, customColor, phase);
                 frame[k.index] = scaleColor(col, fill);
             } else {
                 frame[k.index] = QColor(4, 5, 7);
@@ -324,27 +369,120 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
         }
         break;
     }
-    case Spectrum:
-    default: {
-        // Smooth ambient wash: bass (warm), mids (emerald/cyan), highs (blue/violet).
-        const double low = bandAt(0.1);
-        const double mid = bandAt(0.45);
-        const double high = bandAt(0.85);
+    case HorizontalEq: {
+        // Horizontal 6-row equalizer growing left -> right across the full keyboard width.
+        // Bottom row shows bass; top F-row shows treble.
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
-            const double local = std::clamp(static_cast<double>(bandAt(nx)), 0.0, 1.0);
-            const double glow = std::clamp(0.18 + 0.82 * (0.45 * energy + 0.55 * local), 0.0, 1.0);
-            if (rainbow) {
-                const double hue = std::fmod(nx * 0.9 - phase * 0.06 + 10.0, 1.0);
-                frame[k.index] = QColor::fromHslF(hue, 0.92, 0.10 + 0.44 * glow);
+            const double ny = (k.y + k.height * 0.5) / maxH;
+            const double rowFromBottom = 1.0 - ny;
+            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05, 0.0, 1.0);
+            const double fill = std::clamp((level - (nx - 0.06)) / 0.12, 0.0, 1.0);
+            if (fill > 0.02) {
+                const QColor col = resolveColor(colorMode, meterColor(nx), rowFromBottom * 0.8 + nx * 0.2, customColor, phase);
+                frame[k.index] = scaleColor(col, fill);
             } else {
-                const QColor bassCol = blendColor(QColor(255, 48, 88), QColor(255, 165, 20), low);
-                const QColor midCol = blendColor(QColor(0, 215, 150), QColor(0, 185, 255), mid);
-                const QColor highCol = blendColor(QColor(70, 120, 255), QColor(185, 80, 255), high);
-                const QColor col = (nx < 0.5)
-                                       ? blendColor(bassCol, midCol, nx * 2.0)
-                                       : blendColor(midCol, highCol, (nx - 0.5) * 2.0);
+                frame[k.index] = QColor(4, 5, 7);
+            }
+        }
+        break;
+    }
+    case DualHorizontalEq: {
+        // Dual horizontal equalizer growing inward from BOTH left & right edges toward center.
+        for (const auto &k : defs) {
+            const double nx = (k.x + k.width * 0.5) / maxW;
+            const double ny = (k.y + k.height * 0.5) / maxH;
+            const double rowFromBottom = 1.0 - ny;
+            const double edgeDist = std::min(nx, 1.0 - nx) * 2.0; // 0 at edges .. 1 at center
+            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05, 0.0, 1.0);
+            const double fill = std::clamp((level - (edgeDist - 0.08)) / 0.14, 0.0, 1.0);
+            if (fill > 0.02) {
+                const QColor col = resolveColor(colorMode, meterColor(edgeDist), rowFromBottom * 0.75 + edgeDist * 0.25, customColor, phase);
+                frame[k.index] = scaleColor(col, fill);
+            } else {
+                frame[k.index] = QColor(4, 5, 7);
+            }
+        }
+        break;
+    }
+    case RadialPulse: {
+        // Circular pulsation expanding from the center scaled by bass + overall energy.
+        const double pulseRadius = std::clamp(0.18 + bass * 0.72 + energy * 0.35, 0.12, 1.25);
+        for (const auto &k : defs) {
+            const double nx = (k.x + k.width * 0.5) / maxW;
+            const double ny = (k.y + k.height * 0.5) / maxH;
+            const double dist = std::hypot((nx - 0.5) * 1.55, (ny - 0.5) * 1.05);
+            const double fill = std::clamp((pulseRadius - dist + 0.16) / 0.28, 0.0, 1.0);
+            // Highlight the outer rim slightly brighter for a crisp circular ring look.
+            const double rim = std::exp(-std::pow((dist - pulseRadius) / 0.14, 2.0)) * (0.45 + 0.55 * bass);
+            const double glow = std::clamp(fill * 0.78 + rim * 0.65, 0.0, 1.0);
+            if (glow > 0.03) {
+                const QColor defCol = blendColor(QColor(0, 195, 255), QColor(255, 65, 160), dist / 1.15);
+                const QColor col = resolveColor(colorMode, defCol, dist * 0.65, customColor, phase);
                 frame[k.index] = scaleColor(col, glow);
+            } else {
+                frame[k.index] = QColor(3, 4, 6);
+            }
+        }
+        break;
+    }
+    case BeatRipples: {
+        // Windows Media Player style circular rings expanding outward on beat hits.
+        for (const auto &k : defs) {
+            const double nx = (k.x + k.width * 0.5) / maxW;
+            const double ny = (k.y + k.height * 0.5) / maxH;
+            const double dist = std::hypot((nx - 0.5) * 1.55, (ny - 0.5) * 1.05);
+
+            double rAcc = 0.0;
+            double gAcc = 0.0;
+            double bAcc = 0.0;
+            for (const auto &rip : ripples) {
+                const double ringWidth = 0.13;
+                const double band = std::exp(-std::pow((dist - rip.radius) / ringWidth, 2.0));
+                const double intensity = band * rip.strength;
+                if (intensity <= 0.02)
+                    continue;
+                const QColor defCol = blendColor(QColor(0, 225, 255), QColor(255, 80, 190), std::fmod(rip.hue, 1.0));
+                const QColor col = resolveColor(colorMode, defCol, rip.hue + dist * 0.25, customColor, phase);
+                rAcc += col.red() * intensity;
+                gAcc += col.green() * intensity;
+                bAcc += col.blue() * intensity;
+            }
+            // Subtle core glow at the center reflecting live bass energy.
+            const double core = std::exp(-std::pow(dist / 0.22, 2.0)) * bass * 0.35;
+            if (core > 0.02) {
+                const QColor coreCol = resolveColor(colorMode, QColor(255, 255, 255), dist, customColor, phase);
+                rAcc += coreCol.red() * core;
+                gAcc += coreCol.green() * core;
+                bAcc += coreCol.blue() * core;
+            }
+            frame[k.index] = QColor(std::clamp(static_cast<int>(rAcc), 0, 255),
+                                    std::clamp(static_cast<int>(gAcc), 0, 255),
+                                    std::clamp(static_cast<int>(bAcc), 0, 255));
+        }
+        break;
+    }
+    case ScrollingWave:
+    default: {
+        // Live oscilloscope wave scrolling smoothly right -> left across the keyboard.
+        const int hSize = std::max(1, static_cast<int>(waveHistory.size()));
+        for (const auto &k : defs) {
+            const double nx = (k.x + k.width * 0.5) / maxW;
+            const double ny = (k.y + k.height * 0.5) / maxH;
+            const double distFromMid = std::abs(ny - 0.5) * 2.0; // 0 middle row .. 1 top/bottom
+            const int colIdx = std::clamp(static_cast<int>(nx * (hSize - 1)), 0, hSize - 1);
+            const double amp = waveHistory.isEmpty() ? 0.0 : std::clamp(static_cast<double>(waveHistory[colIdx]) * 1.15, 0.0, 1.0);
+            const double cent = (colIdx < hueHistory.size()) ? hueHistory[colIdx] : 0.0;
+            const double fill = std::clamp((amp - (distFromMid - 0.14)) / 0.22, 0.0, 1.0);
+            if (fill > 0.02) {
+                // Default wave colors shift cyan (bass) -> emerald (mid) -> magenta (treble).
+                const QColor defCol = (cent < 0.5)
+                                          ? blendColor(QColor(0, 190, 255), QColor(40, 240, 150), cent * 2.0)
+                                          : blendColor(QColor(40, 240, 150), QColor(255, 65, 190), (cent - 0.5) * 2.0);
+                const QColor col = resolveColor(colorMode, defCol, nx * 0.8 + cent * 0.2, customColor, phase);
+                frame[k.index] = scaleColor(col, fill);
+            } else {
+                frame[k.index] = QColor(4, 5, 7);
             }
         }
         break;

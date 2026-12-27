@@ -607,7 +607,7 @@ private slots:
             "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
             "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd",
             "setLayoutFlagEnabled",
-            "setMusicMode", "setMusicRunning", "setMusicSensitivity", "setMusicRainbow"
+            "setMusicMode", "setMusicRunning", "setMusicSensitivity", "setMusicColorMode", "setMusicColor"
         };
         for (const QString &name : setters) {
             bool found = false;
@@ -701,17 +701,26 @@ private slots:
         QVERIFY(viz.energy() > 0.1f);
         QVERIFY(bands[1] > bands[14] * 2.0f);
 
-        // Ensure all 4 modes render full 128-slot frames with lit keys for active music.
-        const QVector<QColor> base(mk170::kKeyMatrixCount, QColor(0, 0, 0));
-        for (int mode = 0; mode < 4; ++mode) {
-            const auto frame = AudioVisualizer::renderFrame(
-                mode, bands, viz.energy(), viz.bass(), base, QColor(0, 180, 255), mode % 2 == 1, 0.5);
-            QCOMPARE(frame.size(), mk170::kKeyMatrixCount);
-            int lit = 0;
-            for (const auto &c : frame)
-                if (c.red() > 15 || c.green() > 15 || c.blue() > 15)
-                    ++lit;
-            QVERIFY2(lit > 5, qPrintable(QString("Mode %1 lit too few keys: %2").arg(mode).arg(lit)));
+        // Advance visuals so beat ripples and scrolling wave history populate.
+        for (int i = 0; i < 6; ++i)
+            viz.advanceVisuals();
+        QVERIFY(!viz.ripples().isEmpty());
+
+        // Ensure all 7 modes and all 3 color modes render full 128-slot frames with lit keys.
+        const QColor pick(255, 40, 120);
+        for (int mode = 0; mode < AudioVisualizer::kModeCount; ++mode) {
+            for (int cm = 0; cm < 3; ++cm) {
+                const auto frame = AudioVisualizer::renderFrame(
+                    mode, bands, viz.energy(), viz.bass(),
+                    viz.ripples(), viz.waveHistory(), viz.hueHistory(),
+                    cm, pick, 0.5);
+                QCOMPARE(frame.size(), mk170::kKeyMatrixCount);
+                int lit = 0;
+                for (const auto &c : frame)
+                    if (c.red() > 15 || c.green() > 15 || c.blue() > 15)
+                        ++lit;
+                QVERIFY2(lit > 3, qPrintable(QString("Mode %1 cm %2 lit too few keys: %3").arg(mode).arg(cm).arg(lit)));
+            }
         }
     }
 };

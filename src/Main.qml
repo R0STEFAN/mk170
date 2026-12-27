@@ -1299,9 +1299,12 @@ ApplicationWindow {
                                         Repeater {
                                             model: [
                                                 { id: 0, label: qsTr("Equalizer") },
-                                                { id: 1, label: qsTr("Bass pulse") },
-                                                { id: 2, label: qsTr("Center VU") },
-                                                { id: 3, label: qsTr("Audio spectrum") }
+                                                { id: 1, label: qsTr("Center VU") },
+                                                { id: 2, label: qsTr("Horizontal EQ") },
+                                                { id: 3, label: qsTr("Dual horizontal EQ") },
+                                                { id: 4, label: qsTr("Radial pulse") },
+                                                { id: 5, label: qsTr("Beat ripples") },
+                                                { id: 6, label: qsTr("Scrolling wave") }
                                             ]
                                             Button {
                                                 id: musicModeBtn
@@ -1346,10 +1349,69 @@ ApplicationWindow {
                                             text: qsTr("%1%").arg(backend.musicSensitivity)
                                             color: theme.foreground
                                         }
-                                        Switch {
-                                            text: qsTr("Rainbow")
-                                            checked: backend.musicRainbow
-                                            onToggled: backend.setMusicRainbow(checked)
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+
+                                        Label {
+                                            text: qsTr("Colors:")
+                                            color: win.mutedText
+                                            Layout.rightMargin: 4
+                                        }
+                                        Repeater {
+                                            model: [
+                                                { id: 0, label: qsTr("Default") },
+                                                { id: 1, label: qsTr("Rainbow") },
+                                                { id: 2, label: qsTr("Single color") }
+                                            ]
+                                            Button {
+                                                id: musicColorModeBtn
+                                                required property var modelData
+                                                readonly property bool active: backend.musicColorMode === modelData.id
+                                                height: 28
+                                                padding: 10
+                                                flat: !active
+                                                highlighted: active
+                                                Material.roundedScale: theme.radius
+                                                onClicked: backend.setMusicColorMode(modelData.id)
+                                                contentItem: Label {
+                                                    text: musicColorModeBtn.modelData.label
+                                                    font.pixelSize: 12
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    color: musicColorModeBtn.active ? theme.accentForeground : theme.foreground
+                                                }
+                                            }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        visible: backend.musicColorMode === 2
+
+                                        Repeater {
+                                            model: win.colorSwatches.slice(0, 11)
+                                            Rectangle {
+                                                id: musicSwatch
+                                                required property string modelData
+                                                readonly property bool selected: backend.musicColor.toString().toLowerCase() === modelData.toLowerCase()
+                                                width: 24
+                                                height: 24
+                                                radius: Math.min(4, theme.radius)
+                                                color: modelData
+                                                border.width: selected ? 2 : 1
+                                                border.color: selected ? theme.foreground : win.borderColor
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: backend.setMusicColor(musicSwatch.modelData)
+                                                }
+                                            }
                                         }
                                     }
                                 }

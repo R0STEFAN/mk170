@@ -606,7 +606,8 @@ bool Backend::saveLocalPresets() {
         {"liveAnimPreset", m_liveAnimPreset},
         {"musicMode", m_musicMode},
         {"musicSensitivity", m_musicSensitivity},
-        {"musicRainbow", m_musicRainbow},
+        {"musicColorMode", m_musicColorMode},
+        {"musicColor", m_musicColor.name(QColor::HexRgb)},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
         {"layoutFlagEnabled", m_layoutFlagEnabled},
         {"marqueeText", m_marqueeText},
@@ -668,9 +669,14 @@ bool Backend::loadLocalPresets() {
         m_activeWorkProfile = std::clamp(comp.value("activeWorkProfile").toInt(0), 0, mk170::kProfileCount - 1);
         m_closeToTray = comp.value("closeToTray").toBool(true);
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
-        m_musicMode = std::clamp(comp.value("musicMode").toInt(0), 0, 3);
+        m_musicMode = std::clamp(comp.value("musicMode").toInt(0), 0, AudioVisualizer::kModeCount - 1);
         m_musicSensitivity = std::clamp(comp.value("musicSensitivity").toInt(100), 50, 250);
-        m_musicRainbow = comp.value("musicRainbow").toBool(false);
+        if (comp.contains("musicColorMode"))
+            m_musicColorMode = std::clamp(comp.value("musicColorMode").toInt(0), 0, 2);
+        else
+            m_musicColorMode = comp.value("musicRainbow").toBool(false) ? 1 : 0;
+        if (const QColor mc(comp.value("musicColor").toString()); mc.isValid())
+            m_musicColor = mc;
         m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
         m_layoutFlagEnabled = comp.value("layoutFlagEnabled").toBool(true);
         m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170"));
@@ -939,7 +945,7 @@ bool Backend::audioAvailable() const {
 }
 
 void Backend::setMusicMode(int mode) {
-    const int clamped = std::clamp(mode, 0, 3);
+    const int clamped = std::clamp(mode, 0, AudioVisualizer::kModeCount - 1);
     if (m_musicMode == clamped)
         return;
     m_musicMode = clamped;
@@ -958,10 +964,19 @@ void Backend::setMusicSensitivity(int percent) {
     emit companionChanged();
 }
 
-void Backend::setMusicRainbow(bool on) {
-    if (m_musicRainbow == on)
+void Backend::setMusicColorMode(int mode) {
+    const int clamped = std::clamp(mode, 0, 2);
+    if (m_musicColorMode == clamped)
         return;
-    m_musicRainbow = on;
+    m_musicColorMode = clamped;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMusicColor(const QColor &c) {
+    if (!c.isValid() || m_musicColor.rgb() == c.rgb())
+        return;
+    m_musicColor = c;
     saveLocalPresets();
     emit companionChanged();
 }
@@ -1076,14 +1091,17 @@ void Backend::stepLiveAnimation() {
     // Stream music-reactive visualizer frames at 20 FPS while active.
     if (m_musicRunning && m_audioVisualizer) {
         m_audioVisualizer->decayStep();
+        m_audioVisualizer->advanceVisuals();
         const auto musicFrame = AudioVisualizer::renderFrame(
             m_musicMode,
             m_audioVisualizer->bands(),
             m_audioVisualizer->energy(),
             m_audioVisualizer->bass(),
-            base,
-            m_current.color,
-            m_musicRainbow,
+            m_audioVisualizer->ripples(),
+            m_audioVisualizer->waveHistory(),
+            m_audioVisualizer->hueHistory(),
+            m_musicColorMode,
+            m_musicColor,
             m_livePhase);
         if (!m_transport->writeLiveRgb(musicFrame)) {
             m_liveTimer->stop();
