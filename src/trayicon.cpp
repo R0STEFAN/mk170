@@ -126,11 +126,7 @@ TrayIcon::TrayIcon(QObject *parent) : QObject(parent), m_menu(new TrayMenu(this)
 }
 
 TrayIcon::~TrayIcon() {
-    if (m_registered) {
-        auto bus = QDBusConnection::sessionBus();
-        bus.unregisterObject(QStringLiteral("/MenuBar"));
-        bus.unregisterObject(QStringLiteral("/StatusNotifierItem"));
-    }
+    unregisterObjects();
 }
 
 QString TrayIcon::iconThemePath() const {
@@ -138,13 +134,32 @@ QString TrayIcon::iconThemePath() const {
            + QStringLiteral("/icons/hicolor/scalable/apps");
 }
 
-bool TrayIcon::registerInTray() {
-    if (m_registered)
-        return true;
+void TrayIcon::ensureWatcher(const QDBusConnection &bus) {
+    if (m_watcher)
+        return;
+    const QString watcherService = QStringLiteral("org.kde.StatusNotifierWatcher");
+    m_watcher = new QDBusServiceWatcher(watcherService, bus,
+                                        QDBusServiceWatcher::WatchForRegistration
+                                            | QDBusServiceWatcher::WatchForUnregistration,
+                                        this);
+    connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this](const QString &) {
+        registerInTray();
+    });
+    connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString &) {
+        setRegistered(false);
+    });
+}
 
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected())
-        return false;
+void TrayIcon::setRegistered(bool registered) {
+    if (m_registered == registered)
+        return;
+    m_registered = registered;
+    emit registrationChanged(m_registered);
+}
+
+bool TrayIcon::registerObjects(QDBusConnection &bus) {
+    if (m_objectsRegistered)
+        return true;
 
     const QString sniPath = QStringLiteral("/StatusNotifierItem");
     const QString menuPath = QStringLiteral("/MenuBar");
@@ -163,25 +178,50 @@ bool TrayIcon::registerInTray() {
         return false;
     }
 
+    m_objectsRegistered = true;
+    return true;
+}
+
+void TrayIcon::unregisterObjects() {
+    if (!m_objectsRegistered)
+        return;
+    auto bus = QDBusConnection::sessionBus();
+    bus.unregisterObject(QStringLiteral("/MenuBar"));
+    bus.unregisterObject(QStringLiteral("/StatusNotifierItem"));
+    m_objectsRegistered = false;
+}
+
+bool TrayIcon::registerInTray() {
+    if (m_registered)
+        return true;
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected())
+        return false;
+
+    // Start watching before checking the watcher so there is no gap if it spawns mid-call.
+    ensureWatcher(bus);
+
+    if (!registerObjects(bus))
+        return false;
+
     QDBusInterface watcher(QStringLiteral("org.kde.StatusNotifierWatcher"),
                            QStringLiteral("/StatusNotifierWatcher"),
                            QStringLiteral("org.kde.StatusNotifierWatcher"),
                            bus);
     if (!watcher.isValid()) {
-        bus.unregisterObject(sniPath);
-        bus.unregisterObject(menuPath);
+        setRegistered(false);
         return false;
     }
 
     const QDBusMessage reply = watcher.call(QStringLiteral("RegisterStatusNotifierItem"),
                                             bus.baseService());
     if (reply.type() == QDBusMessage::ErrorMessage) {
-        bus.unregisterObject(sniPath);
-        bus.unregisterObject(menuPath);
+        setRegistered(false);
         return false;
     }
 
-    m_registered = true;
+    setRegistered(true);
     return true;
 }
 

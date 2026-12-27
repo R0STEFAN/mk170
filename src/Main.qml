@@ -9,7 +9,7 @@ ApplicationWindow {
     height: 720
     minimumWidth: 820
     minimumHeight: 580
-    visible: true
+    visible: typeof startInTray === "undefined" ? true : !startInTray
     title: qsTr("MK170")
     color: theme.background
 

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QDBusArgument>
+#include <QDBusConnection>
 #include <QDBusObjectPath>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QList>
 #include <QObject>
@@ -84,6 +86,7 @@ class TrayIcon : public QObject {
     Q_PROPERTY(QString IconThemePath READ iconThemePath CONSTANT)
     Q_PROPERTY(bool ItemIsMenu READ itemIsMenu CONSTANT)
     Q_PROPERTY(QDBusObjectPath Menu READ menu CONSTANT)
+    Q_PROPERTY(bool registered READ isRegistered NOTIFY registrationChanged)
 
 public:
     explicit TrayIcon(QObject *parent = nullptr);
@@ -108,11 +111,19 @@ public slots:
     void Scroll(int delta, const QString &orientation);
 
 signals:
+    void registrationChanged(bool registered);
     void toggleWindowRequested();
     void toggleScreensaverRequested();
     void quitRequested();
 
 private:
+    void ensureWatcher(const QDBusConnection &bus);
+    void setRegistered(bool registered);
+    bool registerObjects(QDBusConnection &bus);
+    void unregisterObjects();
+
     bool m_registered = false;
+    bool m_objectsRegistered = false;
     TrayMenu *m_menu = nullptr;
+    QDBusServiceWatcher *m_watcher = nullptr;
 };

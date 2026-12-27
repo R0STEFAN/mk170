@@ -43,7 +43,12 @@ int main(int argc, char *argv[]) {
 
     TrayIcon tray;
     const bool trayReady = tray.registerInTray();
-    app.setQuitOnLastWindowClosed(!(trayReady && backend.closeToTray()));
+    auto updateQuitOnLastWindowClosed = [&app, &backend, &tray, startInTray] {
+        const bool keepAliveInTray = tray.isRegistered() && backend.closeToTray();
+        const bool waitingForTray = startInTray && !tray.isRegistered();
+        app.setQuitOnLastWindowClosed(!keepAliveInTray && !waitingForTray);
+    };
+    updateQuitOnLastWindowClosed();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -51,13 +56,20 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("trayAvailable", trayReady);
+    engine.rootContext()->setContextProperty("startInTray", startInTray);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
     auto *mainWindow = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-    if (mainWindow && startInTray && trayReady)
+    if (mainWindow && startInTray)
         mainWindow->hide();
+
+    QObject::connect(&tray, &TrayIcon::registrationChanged, &app,
+                     [&engine, updateQuitOnLastWindowClosed](bool registered) {
+                         engine.rootContext()->setContextProperty("trayAvailable", registered);
+                         updateQuitOnLastWindowClosed();
+                     });
 
     QObject::connect(&tray, &TrayIcon::toggleWindowRequested, &app, [mainWindow] {
         if (!mainWindow)
@@ -76,9 +88,7 @@ int main(int argc, char *argv[]) {
             mainWindow->setProperty("quitting", true);
         app.quit();
     });
-    QObject::connect(&backend, &Backend::companionChanged, &app, [&app, &backend, trayReady] {
-        app.setQuitOnLastWindowClosed(!(trayReady && backend.closeToTray()));
-    });
+    QObject::connect(&backend, &Backend::companionChanged, &app, updateQuitOnLastWindowClosed);
 
     if (const QString shot = qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT"); !shot.isEmpty()) {
         const QStringList size = qEnvironmentVariable("OMARCHY_LOOK_SIZE").split('x');

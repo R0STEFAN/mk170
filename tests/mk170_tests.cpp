@@ -654,6 +654,33 @@ private slots:
         menu.Event(4, QStringLiteral("clicked"), QDBusVariant(), 0);
         QCOMPARE(quitSpy.count(), 1);
     }
+
+    void startInTrayKeepsWindowHidden() {
+        // Regression: --tray must keep the window hidden even before StatusNotifierWatcher appears.
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        auto fake = std::make_unique<FakeHidTransport>();
+        Backend backend(std::move(fake), dir.filePath("profiles.json"));
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("trayAvailable", false);
+        engine.rootContext()->setContextProperty("startInTray", true);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(!window->isVisible());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
 };
 
 QTEST_MAIN(MK170Tests)
