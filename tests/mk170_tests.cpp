@@ -17,6 +17,7 @@
 #include <cstring>
 #include <memory>
 
+#include "audiovisualizer.h"
 #include "backend.h"
 #include "cli.h"
 #include "hidtransport.h"
@@ -605,7 +606,8 @@ private slots:
             "setActiveWorkProfile", "setCloseToTray", "setAutostartEnabled",
             "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
             "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd",
-            "setLayoutFlagEnabled"
+            "setLayoutFlagEnabled",
+            "setMusicMode", "setMusicRunning", "setMusicSensitivity", "setMusicRainbow"
         };
         for (const QString &name : setters) {
             bool found = false;
@@ -680,6 +682,37 @@ private slots:
         QVERIFY(window);
         QVERIFY(!window->isVisible());
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void audioVisualizerFftAndModes() {
+        // Feed a 100 Hz bass sine wave at 48 kHz and confirm low bands dominate high bands.
+        AudioVisualizer viz;
+        QByteArray pcm;
+        pcm.resize(AudioVisualizer::kFftSize * 2);
+        auto *dst = reinterpret_cast<int16_t *>(pcm.data());
+        constexpr double twoPi = 6.283185307179586;
+        for (int i = 0; i < AudioVisualizer::kFftSize; ++i)
+            dst[i] = static_cast<int16_t>(16000.0 * std::sin(twoPi * 100.0 * i / AudioVisualizer::kSampleRate));
+        viz.processPcmChunk(pcm, 1.0f);
+
+        const auto &bands = viz.bands();
+        QCOMPARE(bands.size(), AudioVisualizer::kBandCount);
+        QVERIFY(viz.bass() > 0.3f);
+        QVERIFY(viz.energy() > 0.1f);
+        QVERIFY(bands[1] > bands[14] * 2.0f);
+
+        // Ensure all 4 modes render full 128-slot frames with lit keys for active music.
+        const QVector<QColor> base(mk170::kKeyMatrixCount, QColor(0, 0, 0));
+        for (int mode = 0; mode < 4; ++mode) {
+            const auto frame = AudioVisualizer::renderFrame(
+                mode, bands, viz.energy(), viz.bass(), base, QColor(0, 180, 255), mode % 2 == 1, 0.5);
+            QCOMPARE(frame.size(), mk170::kKeyMatrixCount);
+            int lit = 0;
+            for (const auto &c : frame)
+                if (c.red() > 15 || c.green() > 15 || c.blue() > 15)
+                    ++lit;
+            QVERIFY2(lit > 5, qPrintable(QString("Mode %1 lit too few keys: %2").arg(mode).arg(lit)));
+        }
     }
 };
 

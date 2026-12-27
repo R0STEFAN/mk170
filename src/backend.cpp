@@ -79,12 +79,17 @@ Backend::Backend(std::unique_ptr<mk170::HidTransport> transport,
         showLayoutFlagOsd();
     });
 
+    m_audioVisualizer = new AudioVisualizer(this);
+    m_audioVisualizer->setSensitivity(static_cast<float>(m_musicSensitivity) / 100.0f);
+
     refreshDevice();
 }
 
 Backend::~Backend() {
     if (m_liveTimer)
         m_liveTimer->stop();
+    if (m_audioVisualizer)
+        m_audioVisualizer->setRunning(false);
 }
 
 QString Backend::defaultConfigPath() const {
@@ -599,6 +604,9 @@ bool Backend::saveLocalPresets() {
         {"activeWorkProfile", m_activeWorkProfile},
         {"closeToTray", m_closeToTray},
         {"liveAnimPreset", m_liveAnimPreset},
+        {"musicMode", m_musicMode},
+        {"musicSensitivity", m_musicSensitivity},
+        {"musicRainbow", m_musicRainbow},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
         {"layoutFlagEnabled", m_layoutFlagEnabled},
         {"marqueeText", m_marqueeText},
@@ -660,6 +668,9 @@ bool Backend::loadLocalPresets() {
         m_activeWorkProfile = std::clamp(comp.value("activeWorkProfile").toInt(0), 0, mk170::kProfileCount - 1);
         m_closeToTray = comp.value("closeToTray").toBool(true);
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
+        m_musicMode = std::clamp(comp.value("musicMode").toInt(0), 0, 3);
+        m_musicSensitivity = std::clamp(comp.value("musicSensitivity").toInt(100), 50, 250);
+        m_musicRainbow = comp.value("musicRainbow").toBool(false);
         m_volumeOsdEnabled = comp.value("volumeOsdEnabled").toBool(true);
         m_layoutFlagEnabled = comp.value("layoutFlagEnabled").toBool(true);
         m_marqueeText = comp.value("marqueeText").toString(QStringLiteral("MK170"));
@@ -823,7 +834,7 @@ void Backend::setLayoutFlagEnabled(bool on) {
 
 void Backend::showLayoutFlagOsd() {
     if (!m_layoutFlagEnabled || !connected() || m_screensaverActive
-        || m_liveAnimRunning || m_volumeOsdActive
+        || m_liveAnimRunning || m_musicRunning || m_volumeOsdActive
         || !m_layoutMonitor || m_layoutMonitor->languageCode().isEmpty()) {
         return;
     }
@@ -840,7 +851,7 @@ void Backend::clearLayoutFlagOsd() {
     if (!m_layoutFlagOsdActive)
         return;
     m_layoutFlagOsdActive = false;
-    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_volumeOsdActive) {
+    if (connected() && !m_screensaverActive && !m_liveAnimRunning && !m_musicRunning && !m_volumeOsdActive) {
         m_liveTimer->stop();
         restoreAfterLiveAnimation();
     }
@@ -889,7 +900,7 @@ void Backend::clearVolumeOsd() {
     if (!m_volumeOsdActive)
         return;
     m_volumeOsdActive = false;
-    if (!m_liveAnimRunning && !m_layoutFlagOsdActive) {
+    if (!m_liveAnimRunning && !m_musicRunning && !m_layoutFlagOsdActive) {
         m_liveTimer->stop();
         restoreAfterLiveAnimation();
     }
@@ -903,6 +914,11 @@ void Backend::setLiveAnimRunning(bool running) {
         return;
     m_liveAnimRunning = running;
     if (running && connected()) {
+        if (m_musicRunning) {
+            m_musicRunning = false;
+            if (m_audioVisualizer)
+                m_audioVisualizer->setRunning(false);
+        }
         clearLayoutFlagOsd();
         m_livePhase = 0.0;
         m_liveTimer->start();
@@ -914,6 +930,69 @@ void Backend::setLiveAnimRunning(bool running) {
         if (running && !connected())
             m_liveAnimRunning = false;
         setMessage(tr("Live per-key animation stopped."), false);
+    }
+    emit companionChanged();
+}
+
+bool Backend::audioAvailable() const {
+    return m_audioVisualizer && m_audioVisualizer->available();
+}
+
+void Backend::setMusicMode(int mode) {
+    const int clamped = std::clamp(mode, 0, 3);
+    if (m_musicMode == clamped)
+        return;
+    m_musicMode = clamped;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMusicSensitivity(int percent) {
+    const int clamped = std::clamp(percent, 50, 250);
+    if (m_musicSensitivity == clamped)
+        return;
+    m_musicSensitivity = clamped;
+    if (m_audioVisualizer)
+        m_audioVisualizer->setSensitivity(static_cast<float>(clamped) / 100.0f);
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMusicRainbow(bool on) {
+    if (m_musicRainbow == on)
+        return;
+    m_musicRainbow = on;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
+void Backend::setMusicRunning(bool running) {
+    if (running && (!audioAvailable() || !connected()))
+        return;
+    if (m_musicRunning == running)
+        return;
+    m_musicRunning = running;
+    if (running) {
+        if (m_liveAnimRunning)
+            m_liveAnimRunning = false;
+        clearLayoutFlagOsd();
+        if (m_audioVisualizer) {
+            m_audioVisualizer->setSensitivity(static_cast<float>(m_musicSensitivity) / 100.0f);
+            m_audioVisualizer->setRunning(true);
+        }
+        m_livePhase = 0.0;
+        if (!m_liveTimer->isActive())
+            m_liveTimer->start();
+        setMessage(tr("Music visualizer started (RAM streaming)."), false);
+    } else {
+        if (m_audioVisualizer)
+            m_audioVisualizer->setRunning(false);
+        if (!m_liveAnimRunning && !m_volumeOsdActive && !m_layoutFlagOsdActive) {
+            m_liveTimer->stop();
+            if (connected())
+                restoreAfterLiveAnimation();
+        }
+        setMessage(tr("Music visualizer stopped."), false);
     }
     emit companionChanged();
 }
@@ -931,6 +1010,12 @@ void Backend::enterScreensaver() {
     if (m_liveAnimRunning) {
         m_liveTimer->stop();
         m_liveAnimRunning = false;
+    }
+    if (m_musicRunning) {
+        m_musicRunning = false;
+        if (m_audioVisualizer)
+            m_audioVisualizer->setRunning(false);
+        m_liveTimer->stop();
     }
     clearLayoutFlagOsd();
     m_screensaverActive = true;
@@ -969,7 +1054,7 @@ void Backend::restoreAfterLiveAnimation() {
 }
 
 void Backend::stepLiveAnimation() {
-    if (!connected() || (!m_liveAnimRunning && !m_volumeOsdActive && !m_layoutFlagOsdActive) || m_screensaverActive) {
+    if (!connected() || (!m_liveAnimRunning && !m_musicRunning && !m_volumeOsdActive && !m_layoutFlagOsdActive) || m_screensaverActive) {
         m_liveTimer->stop();
         return;
     }
@@ -984,6 +1069,28 @@ void Backend::stepLiveAnimation() {
         if (!m_transport->writeLiveRgb(osdFrame)) {
             m_volumeOsdActive = false;
             m_liveTimer->stop();
+        }
+        return;
+    }
+
+    // Stream music-reactive visualizer frames at 20 FPS while active.
+    if (m_musicRunning && m_audioVisualizer) {
+        m_audioVisualizer->decayStep();
+        const auto musicFrame = AudioVisualizer::renderFrame(
+            m_musicMode,
+            m_audioVisualizer->bands(),
+            m_audioVisualizer->energy(),
+            m_audioVisualizer->bass(),
+            base,
+            m_current.color,
+            m_musicRainbow,
+            m_livePhase);
+        if (!m_transport->writeLiveRgb(musicFrame)) {
+            m_liveTimer->stop();
+            m_musicRunning = false;
+            m_audioVisualizer->setRunning(false);
+            setMessage(tr("Stopped music visualizer: %1").arg(m_transport->lastError()), true);
+            emit companionChanged();
         }
         return;
     }

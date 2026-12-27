@@ -1247,6 +1247,114 @@ ApplicationWindow {
                                 }
                             }
 
+                            // Music-reactive audio visualizer card (cmd 0x12)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: musicCol.implicitHeight + 24
+                                color: win.panelColor
+                                border.width: 1
+                                border.color: win.borderColor
+                                radius: theme.radius
+
+                                ColumnLayout {
+                                    id: musicCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Label {
+                                            text: qsTr("Music reactive (live RAM)")
+                                            font.pixelSize: 14
+                                            font.bold: true
+                                            color: theme.foreground
+                                        }
+                                        Label {
+                                            visible: !backend.audioAvailable
+                                            text: qsTr("parec unavailable")
+                                            font.pixelSize: 11
+                                            color: win.mutedText
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Button {
+                                            id: musicToggleBtn
+                                            text: backend.musicRunning ? qsTr("Stop music") : qsTr("Start music")
+                                            highlighted: backend.musicRunning
+                                            enabled: backend.connected && backend.audioAvailable
+                                            Material.roundedScale: theme.radius
+                                            onClicked: backend.setMusicRunning(!backend.musicRunning)
+                                            contentItem: Label {
+                                                text: musicToggleBtn.text
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: backend.musicRunning ? theme.accentForeground : theme.foreground
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Repeater {
+                                            model: [
+                                                { id: 0, label: qsTr("Equalizer") },
+                                                { id: 1, label: qsTr("Bass pulse") },
+                                                { id: 2, label: qsTr("Center VU") },
+                                                { id: 3, label: qsTr("Audio spectrum") }
+                                            ]
+                                            Button {
+                                                id: musicModeBtn
+                                                required property var modelData
+                                                readonly property bool active: backend.musicMode === modelData.id
+                                                height: 30
+                                                padding: 10
+                                                flat: !active
+                                                highlighted: active
+                                                Material.roundedScale: theme.radius
+                                                onClicked: backend.setMusicMode(modelData.id)
+                                                contentItem: Label {
+                                                    text: musicModeBtn.modelData.label
+                                                    font.pixelSize: 12
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    color: musicModeBtn.active ? theme.accentForeground : theme.foreground
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+
+                                        Label {
+                                            text: qsTr("Sensitivity")
+                                            color: win.mutedText
+                                        }
+                                        Slider {
+                                            Layout.fillWidth: true
+                                            from: 50
+                                            to: 250
+                                            stepSize: 10
+                                            value: backend.musicSensitivity
+                                            onMoved: backend.setMusicSensitivity(Math.round(value))
+                                        }
+                                        Label {
+                                            Layout.preferredWidth: 44
+                                            horizontalAlignment: Text.AlignRight
+                                            text: qsTr("%1%").arg(backend.musicSensitivity)
+                                            color: theme.foreground
+                                        }
+                                        Switch {
+                                            text: qsTr("Rainbow")
+                                            checked: backend.musicRainbow
+                                            onToggled: backend.setMusicRainbow(checked)
+                                        }
+                                    }
+                                }
+                            }
+
                             // Device info & udev rule card
                             Rectangle {
                                 Layout.fillWidth: true

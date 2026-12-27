@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audiovisualizer.h"
 #include "hidtransport.h"
 #include "idlemonitor.h"
 #include "layoutmonitor.h"
@@ -87,6 +88,13 @@ class Backend : public QObject {
     // Per-key live RAM animation presets (cmd 0x12).
     Q_PROPERTY(int liveAnimPreset READ liveAnimPreset WRITE setLiveAnimPreset NOTIFY companionChanged)
     Q_PROPERTY(bool liveAnimRunning READ liveAnimRunning NOTIFY companionChanged)
+
+    // Music-reactive audio visualizer (cmd 0x12).
+    Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY companionChanged)
+    Q_PROPERTY(int musicMode READ musicMode WRITE setMusicMode NOTIFY companionChanged)
+    Q_PROPERTY(bool musicRunning READ musicRunning NOTIFY companionChanged)
+    Q_PROPERTY(int musicSensitivity READ musicSensitivity WRITE setMusicSensitivity NOTIFY companionChanged)
+    Q_PROPERTY(bool musicRainbow READ musicRainbow WRITE setMusicRainbow NOTIFY companionChanged)
 
     // Volume OSD on number row 1..0 & scrolling pixel marquee.
     Q_PROPERTY(bool volumeOsdEnabled READ volumeOsdEnabled WRITE setVolumeOsdEnabled NOTIFY companionChanged)
@@ -219,6 +227,16 @@ public:
     QString activeLayoutCode() const;
     QString activeLayoutName() const;
 
+    bool audioAvailable() const;
+    int musicMode() const { return m_musicMode; }
+    Q_INVOKABLE void setMusicMode(int mode);
+    bool musicRunning() const { return m_musicRunning; }
+    Q_INVOKABLE void setMusicRunning(bool running);
+    int musicSensitivity() const { return m_musicSensitivity; }
+    Q_INVOKABLE void setMusicSensitivity(int percent);
+    bool musicRainbow() const { return m_musicRainbow; }
+    Q_INVOKABLE void setMusicRainbow(bool on);
+
     Q_INVOKABLE void previewVolumeOsd();
     Q_INVOKABLE void toggleScreensaverPreview();
     Q_INVOKABLE void setLiveAnimRunning(bool running);
@@ -277,6 +295,7 @@ private:
     IdleMonitor *m_idleMonitor = nullptr;
     VolumeMonitor *m_volumeMonitor = nullptr;
     LayoutMonitor *m_layoutMonitor = nullptr;
+    AudioVisualizer *m_audioVisualizer = nullptr;
     QTimer *m_liveTimer = nullptr;
     QTimer *m_osdTimer = nullptr;
     QTimer *m_flagOsdTimer = nullptr;
@@ -293,6 +312,10 @@ private:
     bool m_autostartEnabled = false;
     int m_liveAnimPreset = 0;
     bool m_liveAnimRunning = false;
+    int m_musicMode = 0;
+    bool m_musicRunning = false;
+    int m_musicSensitivity = 100;
+    bool m_musicRainbow = false;
     bool m_volumeOsdEnabled = true;
     bool m_volumeOsdActive = false;
     bool m_layoutFlagEnabled = true;
