@@ -76,7 +76,8 @@ public:
                                        const QVector<float> &hueHistory,
                                        int colorMode,
                                        const QColor &customColor,
-                                       double phase);
+                                       double phase,
+                                       float intensity = 1.0f);
 
 signals:
     void runningChanged();

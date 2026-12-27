@@ -47,6 +47,7 @@
   "I/O error": "Помилка I/O",
   "Idle monitor unavailable": "Монітор простою недоступний",
   "Idle timeout": "Таймаут бездіяльності",
+  "Intensity": "Інтенсивність",
   "Interface path: %1": "Шлях інтерфейсу: %1",
   "Interface path: not detected": "Шлях інтерфейсу: не виявлено",
   "Keep running in tray when closed": "Залишати в треї після закриття",

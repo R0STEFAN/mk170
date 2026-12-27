@@ -47,6 +47,7 @@
   "I/O error": "I/O-fejl",
   "Idle monitor unavailable": "Inaktivitetsovervågning utilgængelig",
   "Idle timeout": "Timeout for inaktivitet",
+  "Intensity": "Intensitet",
   "Interface path: %1": "Grænsefladesti: %1",
   "Interface path: not detected": "Grænsefladesti: ikke fundet",
   "Keep running in tray when closed": "Hold kørende i statusfelt ved lukning",

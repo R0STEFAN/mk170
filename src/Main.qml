@@ -1332,6 +1332,7 @@ ApplicationWindow {
                                         spacing: 12
 
                                         Label {
+                                            Layout.preferredWidth: 110
                                             text: qsTr("Sensitivity")
                                             color: win.mutedText
                                         }
@@ -1347,6 +1348,31 @@ ApplicationWindow {
                                             Layout.preferredWidth: 44
                                             horizontalAlignment: Text.AlignRight
                                             text: qsTr("%1%").arg(backend.musicSensitivity)
+                                            color: theme.foreground
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+
+                                        Label {
+                                            Layout.preferredWidth: 110
+                                            text: qsTr("Intensity")
+                                            color: win.mutedText
+                                        }
+                                        Slider {
+                                            Layout.fillWidth: true
+                                            from: 20
+                                            to: 150
+                                            stepSize: 5
+                                            value: backend.musicIntensity
+                                            onMoved: backend.setMusicIntensity(Math.round(value))
+                                        }
+                                        Label {
+                                            Layout.preferredWidth: 44
+                                            horizontalAlignment: Text.AlignRight
+                                            text: qsTr("%1%").arg(backend.musicIntensity)
                                             color: theme.foreground
                                         }
                                     }

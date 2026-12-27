@@ -606,6 +606,7 @@ bool Backend::saveLocalPresets() {
         {"liveAnimPreset", m_liveAnimPreset},
         {"musicMode", m_musicMode},
         {"musicSensitivity", m_musicSensitivity},
+        {"musicIntensity", m_musicIntensity},
         {"musicColorMode", m_musicColorMode},
         {"musicColor", m_musicColor.name(QColor::HexRgb)},
         {"volumeOsdEnabled", m_volumeOsdEnabled},
@@ -671,6 +672,7 @@ bool Backend::loadLocalPresets() {
         m_liveAnimPreset = std::clamp(comp.value("liveAnimPreset").toInt(0), 0, 5);
         m_musicMode = std::clamp(comp.value("musicMode").toInt(0), 0, AudioVisualizer::kModeCount - 1);
         m_musicSensitivity = std::clamp(comp.value("musicSensitivity").toInt(100), 50, 250);
+        m_musicIntensity = std::clamp(comp.value("musicIntensity").toInt(100), 20, 150);
         if (comp.contains("musicColorMode"))
             m_musicColorMode = std::clamp(comp.value("musicColorMode").toInt(0), 0, 2);
         else
@@ -964,6 +966,15 @@ void Backend::setMusicSensitivity(int percent) {
     emit companionChanged();
 }
 
+void Backend::setMusicIntensity(int percent) {
+    const int clamped = std::clamp(percent, 20, 150);
+    if (m_musicIntensity == clamped)
+        return;
+    m_musicIntensity = clamped;
+    saveLocalPresets();
+    emit companionChanged();
+}
+
 void Backend::setMusicColorMode(int mode) {
     const int clamped = std::clamp(mode, 0, 2);
     if (m_musicColorMode == clamped)
@@ -1102,7 +1113,8 @@ void Backend::stepLiveAnimation() {
             m_audioVisualizer->hueHistory(),
             m_musicColorMode,
             m_musicColor,
-            m_livePhase);
+            m_livePhase,
+            static_cast<float>(m_musicIntensity) / 100.0f);
         if (!m_transport->writeLiveRgb(musicFrame)) {
             m_liveTimer->stop();
             m_musicRunning = false;

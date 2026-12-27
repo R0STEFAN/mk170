@@ -607,7 +607,7 @@ private slots:
             "setLiveAnimPreset", "setLiveAnimRunning", "toggleScreensaverPreview",
             "setVolumeOsdEnabled", "setMarqueeText", "setMarqueeRainbow", "previewVolumeOsd",
             "setLayoutFlagEnabled",
-            "setMusicMode", "setMusicRunning", "setMusicSensitivity", "setMusicColorMode", "setMusicColor"
+            "setMusicMode", "setMusicRunning", "setMusicSensitivity", "setMusicIntensity", "setMusicColorMode", "setMusicColor"
         };
         for (const QString &name : setters) {
             bool found = false;
@@ -713,7 +713,7 @@ private slots:
                 const auto frame = AudioVisualizer::renderFrame(
                     mode, bands, viz.energy(), viz.bass(),
                     viz.ripples(), viz.waveHistory(), viz.hueHistory(),
-                    cm, pick, 0.5);
+                    cm, pick, 0.5, 1.0f);
                 QCOMPARE(frame.size(), mk170::kKeyMatrixCount);
                 int lit = 0;
                 for (const auto &c : frame)

@@ -47,6 +47,7 @@
   "I/O error": "I/O error",
   "Idle monitor unavailable": "Idle monitor unavailable",
   "Idle timeout": "Idle timeout",
+  "Intensity": "Intensity",
   "Interface path: %1": "Interface path: %1",
   "Interface path: not detected": "Interface path: not detected",
   "Keep running in tray when closed": "Keep running in tray when closed",

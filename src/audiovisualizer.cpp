@@ -316,12 +316,14 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
                                              const QVector<float> &hueHistory,
                                              int colorMode,
                                              const QColor &customColor,
-                                             double phase) {
+                                             double phase,
+                                             float intensity) {
     QVector<QColor> frame(mk170::kKeyMatrixCount, QColor(0, 0, 0));
     const auto &defs = mk170::keyDefinitions();
     const double maxW = std::max(1, mk170::layoutWidth());
     const double maxH = std::max(1, mk170::layoutHeight());
     const int nBands = std::max(1, static_cast<int>(bands.size()));
+    const double reach = std::clamp(static_cast<double>(intensity), 0.2, 1.5);
 
     auto bandAt = [&](double t) -> float {
         if (bands.isEmpty())
@@ -340,7 +342,7 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double ny = (k.y + k.height * 0.5) / maxH;
             const double rowFromBottom = 1.0 - ny;
-            const double level = std::clamp(static_cast<double>(bandAt(nx)), 0.0, 1.0);
+            const double level = std::clamp(static_cast<double>(bandAt(nx)) * reach, 0.0, 1.0);
             const double cellFill = std::clamp((level - (rowFromBottom - 0.14)) / 0.18, 0.0, 1.0);
 
             if (cellFill > 0.02) {
@@ -354,11 +356,11 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
     }
     case CenterVu: {
         // Symmetric horizontal meter expanding left and right from the center.
-        const double amp = std::clamp(static_cast<double>(energy) * 1.1, 0.0, 1.0);
+        const double amp = std::clamp(static_cast<double>(energy) * 1.1 * reach, 0.0, 1.0);
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double dist = std::abs(nx - 0.5) * 2.0;
-            const double threshold = std::clamp(amp + bandAt(dist) * 0.22, 0.0, 1.0);
+            const double threshold = std::clamp(amp + bandAt(dist) * 0.22 * reach, 0.0, 1.0);
             const double fill = std::clamp((threshold - dist + 0.10) / 0.18, 0.0, 1.0);
             if (fill > 0.02) {
                 const QColor col = resolveColor(colorMode, meterColor(dist), dist * 0.72, customColor, phase);
@@ -376,7 +378,7 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double ny = (k.y + k.height * 0.5) / maxH;
             const double rowFromBottom = 1.0 - ny;
-            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05, 0.0, 1.0);
+            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05 * reach, 0.0, 1.0);
             const double fill = std::clamp((level - (nx - 0.06)) / 0.12, 0.0, 1.0);
             if (fill > 0.02) {
                 const QColor col = resolveColor(colorMode, meterColor(nx), rowFromBottom * 0.8 + nx * 0.2, customColor, phase);
@@ -394,7 +396,7 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
             const double ny = (k.y + k.height * 0.5) / maxH;
             const double rowFromBottom = 1.0 - ny;
             const double edgeDist = std::min(nx, 1.0 - nx) * 2.0; // 0 at edges .. 1 at center
-            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05, 0.0, 1.0);
+            const double level = std::clamp(static_cast<double>(bandAt(rowFromBottom)) * 1.05 * reach, 0.0, 1.0);
             const double fill = std::clamp((level - (edgeDist - 0.08)) / 0.14, 0.0, 1.0);
             if (fill > 0.02) {
                 const QColor col = resolveColor(colorMode, meterColor(edgeDist), rowFromBottom * 0.75 + edgeDist * 0.25, customColor, phase);
@@ -406,8 +408,8 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
         break;
     }
     case RadialPulse: {
-        // Circular pulsation expanding from the center scaled by bass + overall energy.
-        const double pulseRadius = std::clamp(0.18 + bass * 0.72 + energy * 0.35, 0.12, 1.25);
+        // Circular pulsation expanding from the center scaled by bass + overall energy + reach.
+        const double pulseRadius = std::clamp((0.18 + bass * 0.72 + energy * 0.35) * reach, 0.08, 1.45);
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double ny = (k.y + k.height * 0.5) / maxH;
@@ -428,6 +430,7 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
     }
     case BeatRipples: {
         // Windows Media Player style circular rings expanding outward on beat hits.
+        const double maxRadius = 1.45 * reach;
         for (const auto &k : defs) {
             const double nx = (k.x + k.width * 0.5) / maxW;
             const double ny = (k.y + k.height * 0.5) / maxH;
@@ -437,19 +440,23 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
             double gAcc = 0.0;
             double bAcc = 0.0;
             for (const auto &rip : ripples) {
-                const double ringWidth = 0.13;
-                const double band = std::exp(-std::pow((dist - rip.radius) / ringWidth, 2.0));
-                const double intensity = band * rip.strength;
-                if (intensity <= 0.02)
+                const double rScaled = rip.radius * reach;
+                if (rScaled > maxRadius)
+                    continue;
+                const double ringWidth = 0.13 * std::clamp(reach, 0.55, 1.35);
+                const double band = std::exp(-std::pow((dist - rScaled) / ringWidth, 2.0));
+                const double edgeFade = std::clamp(1.0 - rScaled / std::max(0.25, maxRadius), 0.0, 1.0);
+                const double intensityVal = band * rip.strength * (0.35 + 0.65 * edgeFade);
+                if (intensityVal <= 0.02)
                     continue;
                 const QColor defCol = blendColor(QColor(0, 225, 255), QColor(255, 80, 190), std::fmod(rip.hue, 1.0));
                 const QColor col = resolveColor(colorMode, defCol, rip.hue + dist * 0.25, customColor, phase);
-                rAcc += col.red() * intensity;
-                gAcc += col.green() * intensity;
-                bAcc += col.blue() * intensity;
+                rAcc += col.red() * intensityVal;
+                gAcc += col.green() * intensityVal;
+                bAcc += col.blue() * intensityVal;
             }
             // Subtle core glow at the center reflecting live bass energy.
-            const double core = std::exp(-std::pow(dist / 0.22, 2.0)) * bass * 0.35;
+            const double core = std::exp(-std::pow(dist / (0.22 * std::clamp(reach, 0.5, 1.4)), 2.0)) * bass * 0.35;
             if (core > 0.02) {
                 const QColor coreCol = resolveColor(colorMode, QColor(255, 255, 255), dist, customColor, phase);
                 rAcc += coreCol.red() * core;
@@ -471,7 +478,7 @@ QVector<QColor> AudioVisualizer::renderFrame(int mode,
             const double ny = (k.y + k.height * 0.5) / maxH;
             const double distFromMid = std::abs(ny - 0.5) * 2.0; // 0 middle row .. 1 top/bottom
             const int colIdx = std::clamp(static_cast<int>(nx * (hSize - 1)), 0, hSize - 1);
-            const double amp = waveHistory.isEmpty() ? 0.0 : std::clamp(static_cast<double>(waveHistory[colIdx]) * 1.15, 0.0, 1.0);
+            const double amp = waveHistory.isEmpty() ? 0.0 : std::clamp(static_cast<double>(waveHistory[colIdx]) * 1.15 * reach, 0.0, 1.0);
             const double cent = (colIdx < hueHistory.size()) ? hueHistory[colIdx] : 0.0;
             const double fill = std::clamp((amp - (distFromMid - 0.14)) / 0.22, 0.0, 1.0);
             if (fill > 0.02) {

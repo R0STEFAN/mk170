@@ -94,6 +94,7 @@ class Backend : public QObject {
     Q_PROPERTY(int musicMode READ musicMode WRITE setMusicMode NOTIFY companionChanged)
     Q_PROPERTY(bool musicRunning READ musicRunning NOTIFY companionChanged)
     Q_PROPERTY(int musicSensitivity READ musicSensitivity WRITE setMusicSensitivity NOTIFY companionChanged)
+    Q_PROPERTY(int musicIntensity READ musicIntensity WRITE setMusicIntensity NOTIFY companionChanged)
     Q_PROPERTY(int musicColorMode READ musicColorMode WRITE setMusicColorMode NOTIFY companionChanged)
     Q_PROPERTY(QColor musicColor READ musicColor WRITE setMusicColor NOTIFY companionChanged)
 
@@ -235,6 +236,8 @@ public:
     Q_INVOKABLE void setMusicRunning(bool running);
     int musicSensitivity() const { return m_musicSensitivity; }
     Q_INVOKABLE void setMusicSensitivity(int percent);
+    int musicIntensity() const { return m_musicIntensity; }
+    Q_INVOKABLE void setMusicIntensity(int percent);
     int musicColorMode() const { return m_musicColorMode; }
     Q_INVOKABLE void setMusicColorMode(int mode);
     QColor musicColor() const { return m_musicColor; }
@@ -318,6 +321,7 @@ private:
     int m_musicMode = 0;
     bool m_musicRunning = false;
     int m_musicSensitivity = 100;
+    int m_musicIntensity = 100;
     int m_musicColorMode = 0; // 0=default, 1=rainbow, 2=single color
     QColor m_musicColor = QColor(0, 180, 255);
     bool m_volumeOsdEnabled = true;
